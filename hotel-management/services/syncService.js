@@ -7,6 +7,8 @@ import { saveBusinessInfo, getBusinessInfo } from "./businessInfoStore";
 import { ProductRepository } from "../database/repositories/productRepository";
 import { ExpenseRepository } from "../database/repositories/expenseRepository";
 import { ReceiptRepository } from "../database/repositories/receiptRepository";
+import { StockMovementReasonModel } from "../database/models/StockMovementReason";
+import { database } from "../database";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const PUSH_SYNC_MUTATION = `
@@ -271,6 +273,64 @@ export async function applyServerChanges(changes) {
         if (pendingLocal) await ReceiptRepository.delete(pendingLocal.id);
       } catch (err) {
         console.warn("Failed to apply receipt delta:", r.id, err);
+      }
+    }
+  }
+
+  // 4. Sync stock movement reasons
+  if (changes.stockMovementReasons) {
+    const { created = [], updated = [], deleted = [] } = changes.stockMovementReasons;
+
+    // Handle deletions first
+    for (const id of deleted) {
+      try {
+        const existing = await database.get('stock_movement_reasons').find(id);
+        await existing.destroyPermanently();
+      } catch (err) {
+        console.warn("Failed to delete stock movement reason:", id, err);
+      }
+    }
+
+    // Handle created and updated
+    for (const reason of [...created, ...updated]) {
+      try {
+        const collection = database.get('stock_movement_reasons');
+        const existing = await collection.find(reason.id).catch(() => null);
+
+        const reasonData = {
+          code: reason.code,
+          name: reason.name,
+          appliesToIn: reason.appliesToIn ?? false,
+          appliesToOut: reason.appliesToOut ?? false,
+          requiresExpense: reason.requiresExpense ?? false,
+          isSaleRelated: reason.isSaleRelated ?? false,
+          requiresVerification: reason.requiresVerification ?? false,
+          verificationPermission: reason.verificationPermission || null,
+          category: reason.category || null,
+          consumptionType: reason.consumptionType || null,
+          sortOrder: Number(reason.sortOrder ?? 0),
+          isSystem: reason.isSystem ?? false,
+          isActive: reason.isActive ?? true,
+          createdAt: reason.createdAt ? new Date(reason.createdAt) : new Date(),
+          updatedAt: reason.updatedAt ? new Date(reason.updatedAt) : new Date(),
+          synced: true,
+        };
+
+        if (existing) {
+          await existing.update((record) => {
+            Object.assign(record, reasonData);
+          });
+        } else {
+          // Create new record with server ID
+          await database.write(async () => {
+            await collection.create((record) => {
+              record._raw.id = reason.id;
+              Object.assign(record, reasonData);
+            });
+          });
+        }
+      } catch (err) {
+        console.warn("Failed to apply stock movement reason delta:", reason.id, err);
       }
     }
   }

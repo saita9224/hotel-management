@@ -40,4 +40,7 @@ export const PERMISSIONS = {
   POS_MANAGE_MENU: "pos.manage_menu",
   INVENTORY_PRODUCT_VIEW: "inventory.product.view",
   INVENTORY_PRODUCT_MANAGE: "inventory.product.manage",
+  INVENTORY_STOCK_VIEW: "inventory.stock.view",
+  INVENTORY_STOCK_MANAGE_REASONS: "inventory.stock.manage_reasons",
+  INVENTORY_STOCK_VERIFY_MOVEMENTS: "inventory.stock.verify_movements",
 };

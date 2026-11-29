@@ -18,6 +18,7 @@ import { PnL } from './models/PnL';
 import { Balance } from './models/Balance';
 import { Aging } from './models/Aging';
 import { BusinessInfo } from './models/BusinessInfo';
+import { StockMovementReasonModel } from './models/StockMovementReason';
 
 const migrations = schemaMigrations({
   migrations: [
@@ -48,6 +49,32 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    {
+      toVersion: 5,
+      steps: [
+        createTable({
+          name: 'stock_movement_reasons',
+          columns: [
+            { name: 'code',                  type: 'string', isIndexed: true },
+            { name: 'name',                  type: 'string' },
+            { name: 'applies_to_in',         type: 'boolean' },
+            { name: 'applies_to_out',        type: 'boolean' },
+            { name: 'requires_expense',      type: 'boolean' },
+            { name: 'is_sale_related',       type: 'boolean' },
+            { name: 'requires_verification', type: 'boolean' },
+            { name: 'verification_permission', type: 'string', isOptional: true },
+            { name: 'category',              type: 'string', isOptional: true },
+            { name: 'consumption_type',      type: 'string', isOptional: true },
+            { name: 'sort_order',            type: 'number' },
+            { name: 'is_system',             type: 'boolean' },
+            { name: 'is_active',             type: 'boolean' },
+            { name: 'created_at',            type: 'number' },
+            { name: 'updated_at',            type: 'number' },
+            { name: 'synced',                type: 'boolean' },
+          ],
+        }),
+      ],
+    },
   ],
 });
 
@@ -74,6 +101,7 @@ export const database = new Database({
     Balance,
     BusinessInfo,
     Aging,
+    StockMovementReasonModel,
   ],
 });
 

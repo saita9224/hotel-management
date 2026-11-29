@@ -1,0 +1,567 @@
+// app/inventory/reasons.jsx
+// Manage Stock Movement Reasons screen
+
+import React, { useState, useEffect } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Switch,
+  Alert,
+  ActivityIndicator,
+  Modal,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useInventory } from "../../context/InventoryContext";
+import { useAuth } from "../../context/AuthContext";
+import { useTheme } from "../../hooks/useTheme";
+import { hasPermission, PERMISSIONS } from "../../utils/permissions";
+
+export default function ManageReasonsScreen() {
+  const { stockReasons, reasonsLoading, createReason, updateReason, deleteReason } = useInventory();
+  const { permissions } = useAuth();
+  const { colors } = useTheme();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+
+  const [modalVisible, setModalVisible] = useState(false);
+  const [editingReason, setEditingReason] = useState(null);
+  const [form, setForm] = useState({
+    code: "",
+    name: "",
+    appliesToIn: false,
+    appliesToOut: false,
+    requiresExpense: false,
+    isSaleRelated: false,
+    requiresVerification: false,
+    verificationPermission: "",
+    category: "",
+    consumptionType: "",
+    sortOrder: 0,
+    isActive: true,
+  });
+  const [saving, setSaving] = useState(false);
+
+  const canManage = hasPermission(permissions, PERMISSIONS.INVENTORY_STOCK_MANAGE_REASONS);
+
+  useEffect(() => {
+    if (!canManage) {
+      Alert.alert("Access Denied", "You don't have permission to manage stock movement reasons.");
+      router.back();
+    }
+  }, [canManage, router]);
+
+  const resetForm = () => {
+    setForm({
+      code: "",
+      name: "",
+      appliesToIn: false,
+      appliesToOut: false,
+      requiresExpense: false,
+      isSaleRelated: false,
+      requiresVerification: false,
+      verificationPermission: "",
+      category: "",
+      consumptionType: "",
+      sortOrder: 0,
+      isActive: true,
+    });
+    setEditingReason(null);
+  };
+
+  const openCreateModal = () => {
+    resetForm();
+    setModalVisible(true);
+  };
+
+  const openEditModal = (reason) => {
+    setEditingReason(reason);
+    setForm({
+      code: reason.code,
+      name: reason.name,
+      appliesToIn: reason.appliesToIn,
+      appliesToOut: reason.appliesToOut,
+      requiresExpense: reason.requiresExpense,
+      isSaleRelated: reason.isSaleRelated,
+      requiresVerification: reason.requiresVerification,
+      verificationPermission: reason.verificationPermission || "",
+      category: reason.category || "",
+      consumptionType: reason.consumptionType || "",
+      sortOrder: reason.sortOrder,
+      isActive: reason.isActive,
+    });
+    setModalVisible(true);
+  };
+
+  const handleSave = async () => {
+    if (!form.code.trim() || !form.name.trim()) {
+      Alert.alert("Validation", "Code and name are required.");
+      return;
+    }
+    if (!form.appliesToIn && !form.appliesToOut) {
+      Alert.alert("Validation", "Reason must apply to at least one direction (IN or OUT).");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      if (editingReason) {
+        await updateReason(editingReason.id, form);
+      } else {
+        await createReason(form);
+      }
+      setModalVisible(false);
+      resetForm();
+    } catch (err) {
+      Alert.alert("Error", err?.message || "Failed to save reason.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = (reason) => {
+    if (reason.isSystem) {
+      Alert.alert("Cannot Delete", "System reasons cannot be deleted.");
+      return;
+    }
+    Alert.alert(
+      "Delete Reason",
+      `Are you sure you want to delete "${reason.name}"?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await deleteReason(reason.id);
+            } catch (err) {
+              Alert.alert("Error", err?.message || "Failed to delete reason.");
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const renderReason = (reason) => (
+    <View
+      key={reason.id}
+      style={[styles.reasonCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+    >
+      <View style={styles.reasonHeader}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.reasonName, { color: colors.text }]}>{reason.name}</Text>
+          <Text style={[styles.reasonCode, { color: colors.tabBarInactive }]}>{reason.code}</Text>
+        </View>
+        {reason.isSystem && (
+          <View style={[styles.badge, { backgroundColor: colors.accent + "20" }]}>
+            <Text style={[styles.badgeText, { color: colors.accent }]}>System</Text>
+          </View>
+        )}
+        {!reason.isActive && (
+          <View style={[styles.badge, { backgroundColor: "#FF453A20" }]}>
+            <Text style={[styles.badgeText, { color: "#FF453A" }]}>Inactive</Text>
+          </View>
+        )}
+      </View>
+
+      <View style={styles.reasonMeta}>
+        {reason.appliesToIn && (
+          <View style={[styles.tag, { backgroundColor: "#30D15820" }]}>
+            <Text style={[styles.tagText, { color: "#30D158" }]}>IN</Text>
+          </View>
+        )}
+        {reason.appliesToOut && (
+          <View style={[styles.tag, { backgroundColor: "#FF453A20" }]}>
+            <Text style={[styles.tagText, { color: "#FF453A" }]}>OUT</Text>
+          </View>
+        )}
+        {reason.requiresExpense && (
+          <View style={[styles.tag, { backgroundColor: colors.accent + "20" }]}>
+            <Text style={[styles.tagText, { color: colors.accent }]}>Expense</Text>
+          </View>
+        )}
+        {reason.isSaleRelated && (
+          <View style={[styles.tag, { backgroundColor: "#5856D620" }]}>
+            <Text style={[styles.tagText, { color: "#5856D6" }]}>Sale</Text>
+          </View>
+        )}
+        {reason.requiresVerification && (
+          <View style={[styles.tag, { backgroundColor: "#FF9F0A20" }]}>
+            <Text style={[styles.tagText, { color: "#FF9F0A" }]}>Verify</Text>
+          </View>
+        )}
+      </View>
+
+      {reason.category && (
+        <Text style={[styles.reasonCategory, { color: colors.tabBarInactive }]}>
+          Category: {reason.category}
+        </Text>
+      )}
+      {reason.consumptionType && (
+        <Text style={[styles.reasonCategory, { color: colors.tabBarInactive }]}>
+          Consumption: {reason.consumptionType}
+        </Text>
+      )}
+
+      <View style={styles.reasonActions}>
+        <TouchableOpacity
+          style={[styles.actionBtn, { borderColor: colors.border }]}
+          onPress={() => openEditModal(reason)}
+        >
+          <Ionicons name="create-outline" size={18} color={colors.accent} />
+          <Text style={[styles.actionText, { color: colors.accent }]}>Edit</Text>
+        </TouchableOpacity>
+        {!reason.isSystem && (
+          <TouchableOpacity
+            style={[styles.actionBtn, { borderColor: colors.border }]}
+            onPress={() => handleDelete(reason)}
+          >
+            <Ionicons name="trash-outline" size={18} color="#FF453A" />
+            <Text style={[styles.actionText, { color: "#FF453A" }]}>Delete</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+  );
+
+  if (!canManage) {
+    return null;
+  }
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+      {/* Header */}
+      <View style={[styles.header, { borderBottomColor: colors.border }]}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          style={styles.backBtn}
+        >
+          <Ionicons name="arrow-back" size={22} color={colors.text} />
+        </TouchableOpacity>
+        <Text style={[styles.title, { color: colors.text }]}>Stock Movement Reasons</Text>
+        <TouchableOpacity
+          onPress={openCreateModal}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessibilityRole="button"
+          accessibilityLabel="Add reason"
+          style={styles.addBtn}
+        >
+          <Ionicons name="add" size={24} color={colors.accent} />
+        </TouchableOpacity>
+      </View>
+
+      {/* Content */}
+      {reasonsLoading ? (
+        <ActivityIndicator color={colors.accent} style={{ marginTop: 40 }} />
+      ) : (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+          {stockReasons.length === 0 ? (
+            <Text style={[styles.emptyText, { color: colors.tabBarInactive }]}>
+              No reasons found. Tap + to create one.
+            </Text>
+          ) : (
+            stockReasons.map(renderReason)
+          )}
+        </ScrollView>
+      )}
+
+      {/* Create/Edit Modal */}
+      <Modal visible={modalVisible} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                {editingReason ? "Edit Reason" : "New Reason"}
+              </Text>
+              <TouchableOpacity onPress={() => { setModalVisible(false); resetForm(); }}>
+                <Ionicons name="close" size={24} color={colors.text} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalScroll}>
+              {/* Code */}
+              <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Code</Text>
+              <TextInput
+                style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+                value={form.code}
+                onChangeText={(v) => setForm({ ...form, code: v.toUpperCase() })}
+                placeholder="e.g. PURCHASE"
+                placeholderTextColor={colors.tabBarInactive}
+                editable={!editingReason} // Code can't be changed after creation
+                autoCapitalize="characters"
+              />
+
+              {/* Name */}
+              <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Name</Text>
+              <TextInput
+                style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+                value={form.name}
+                onChangeText={(v) => setForm({ ...form, name: v })}
+                placeholder="e.g. Purchase from supplier"
+                placeholderTextColor={colors.tabBarInactive}
+              />
+
+              {/* Direction */}
+              <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Applies To</Text>
+              <View style={styles.switchRow}>
+                <Text style={{ color: colors.text }}>Stock In (IN)</Text>
+                <Switch
+                  value={form.appliesToIn}
+                  onValueChange={(v) => setForm({ ...form, appliesToIn: v })}
+                  trackColor={{ false: colors.border, true: colors.accent + "80" }}
+                  thumbColor={form.appliesToIn ? colors.accent : colors.tabBarInactive}
+                />
+              </View>
+              <View style={styles.switchRow}>
+                <Text style={{ color: colors.text }}>Stock Out (OUT)</Text>
+                <Switch
+                  value={form.appliesToOut}
+                  onValueChange={(v) => setForm({ ...form, appliesToOut: v })}
+                  trackColor={{ false: colors.border, true: colors.accent + "80" }}
+                  thumbColor={form.appliesToOut ? colors.accent : colors.tabBarInactive}
+                />
+              </View>
+
+              {/* Flags */}
+              <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Options</Text>
+              <View style={styles.switchRow}>
+                <Text style={{ color: colors.text }}>Requires Expense</Text>
+                <Switch
+                  value={form.requiresExpense}
+                  onValueChange={(v) => setForm({ ...form, requiresExpense: v })}
+                  trackColor={{ false: colors.border, true: colors.accent + "80" }}
+                  thumbColor={form.requiresExpense ? colors.accent : colors.tabBarInactive}
+                />
+              </View>
+              <View style={styles.switchRow}>
+                <Text style={{ color: colors.text }}>Sale Related</Text>
+                <Switch
+                  value={form.isSaleRelated}
+                  onValueChange={(v) => setForm({ ...form, isSaleRelated: v })}
+                  trackColor={{ false: colors.border, true: colors.accent + "80" }}
+                  thumbColor={form.isSaleRelated ? colors.accent : colors.tabBarInactive}
+                />
+              </View>
+              <View style={styles.switchRow}>
+                <Text style={{ color: colors.text }}>Requires Verification</Text>
+                <Switch
+                  value={form.requiresVerification}
+                  onValueChange={(v) => setForm({ ...form, requiresVerification: v })}
+                  trackColor={{ false: colors.border, true: colors.accent + "80" }}
+                  thumbColor={form.requiresVerification ? colors.accent : colors.tabBarInactive}
+                />
+              </View>
+
+              {form.requiresVerification && (
+                <>
+                  <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Verification Permission</Text>
+                  <TextInput
+                    style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+                    value={form.verificationPermission}
+                    onChangeText={(v) => setForm({ ...form, verificationPermission: v })}
+                    placeholder="e.g. inventory.stock.verify_movements"
+                    placeholderTextColor={colors.tabBarInactive}
+                  />
+                </>
+              )}
+
+              {/* Category */}
+              <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Category (optional)</Text>
+              <TextInput
+                style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+                value={form.category}
+                onChangeText={(v) => setForm({ ...form, category: v })}
+                placeholder="e.g. Operations, Waste, etc."
+                placeholderTextColor={colors.tabBarInactive}
+              />
+
+              {/* Consumption Type */}
+              <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Consumption Type (optional)</Text>
+              <TextInput
+                style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+                value={form.consumptionType}
+                onChangeText={(v) => setForm({ ...form, consumptionType: v })}
+                placeholder="e.g. Direct, Indirect"
+                placeholderTextColor={colors.tabBarInactive}
+              />
+
+              {/* Sort Order */}
+              <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Sort Order</Text>
+              <TextInput
+                style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+                value={String(form.sortOrder)}
+                onChangeText={(v) => setForm({ ...form, sortOrder: parseInt(v) || 0 })}
+                placeholder="0"
+                placeholderTextColor={colors.tabBarInactive}
+                keyboardType="numeric"
+              />
+
+              {/* Active */}
+              {editingReason && (
+                <View style={styles.switchRow}>
+                  <Text style={{ color: colors.text }}>Active</Text>
+                  <Switch
+                    value={form.isActive}
+                    onValueChange={(v) => setForm({ ...form, isActive: v })}
+                    trackColor={{ false: colors.border, true: colors.accent + "80" }}
+                    thumbColor={form.isActive ? colors.accent : colors.tabBarInactive}
+                  />
+                </View>
+              )}
+            </ScrollView>
+
+            {/* Actions */}
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalBtn, { borderColor: colors.border }]}
+                onPress={() => { setModalVisible(false); resetForm(); }}
+              >
+                <Text style={{ color: colors.text }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, { backgroundColor: colors.accent }]}
+                onPress={handleSave}
+                disabled={saving}
+              >
+                {saving ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <Text style={{ color: "#fff", fontWeight: "600" }}>
+                    {editingReason ? "Update" : "Create"}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  backBtn: { width: 40, alignItems: "center" },
+  addBtn: { width: 40, alignItems: "center" },
+  title: { fontSize: 17, fontWeight: "700" },
+  scroll: { flex: 1 },
+  scrollContent: { padding: 16, paddingBottom: 40 },
+  emptyText: { textAlign: "center", marginTop: 40, fontSize: 14 },
+  reasonCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 16,
+    marginBottom: 12,
+  },
+  reasonHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 8,
+  },
+  reasonName: { fontSize: 16, fontWeight: "700" },
+  reasonCode: { fontSize: 12, marginTop: 2 },
+  badge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginLeft: 8,
+  },
+  badgeText: { fontSize: 11, fontWeight: "700" },
+  reasonMeta: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 8,
+  },
+  tag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 4,
+  },
+  tagText: { fontSize: 11, fontWeight: "600" },
+  reasonCategory: { fontSize: 12, marginBottom: 4 },
+  reasonActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "rgba(128,128,128,0.2)",
+  },
+  actionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  actionText: { fontSize: 13, fontWeight: "600" },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "flex-end",
+  },
+  modalContent: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: "90%",
+    paddingBottom: 20,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: 20,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: "rgba(128,128,128,0.2)",
+  },
+  modalTitle: { fontSize: 18, fontWeight: "700" },
+  modalScroll: { padding: 20 },
+  fieldLabel: { fontSize: 13, marginBottom: 6, marginTop: 12 },
+  input: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    fontSize: 14,
+  },
+  switchRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 8,
+  },
+  modalActions: {
+    flexDirection: "row",
+    gap: 12,
+    padding: 20,
+    paddingTop: 12,
+  },
+  modalBtn: {
+    flex: 1,
+    padding: 14,
+    borderRadius: 10,
+    alignItems: "center",
+    borderWidth: 1,
+  },
+});

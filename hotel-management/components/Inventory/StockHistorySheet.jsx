@@ -15,6 +15,7 @@ import {
 
 import { useInventory } from "../../context/InventoryContext";
 import { useTheme } from "../../hooks/useTheme";
+import VerificationBadge from "./VerificationBadge";
 
 const SCREEN_HEIGHT = Dimensions.get("window").height;
 const SHEET_HEIGHT = SCREEN_HEIGHT * 0.75;
@@ -85,14 +86,21 @@ export default function StockHistorySheet({ visible, product, onClose }) {
 
         <View style={{ flex: 1, marginLeft: 10 }}>
           <Text style={{ color: colors.text, fontWeight: "600" }}>
-            {item.reason}{item.notes ? ` — ${item.notes}` : ""}
+            {item.reason?.name || item.reasonCode || "Unknown"}
+            {item.notes ? ` — ${item.notes}` : ""}
           </Text>
           <Text style={{ color: colors.tabBarInactive, fontSize: 12, marginTop: 2 }}>
             {new Date(item.created_at).toLocaleDateString("en-US", {
               day: "numeric", month: "short", year: "numeric",
             })}
             {"  •  "}{item.performed_by}
+            {item.reason?.category && `  •  ${item.reason.category}`}
           </Text>
+          <VerificationBadge
+            requiresVerification={item.reason?.requiresVerification}
+            isVerified={item.isVerified || false}
+            colors={colors}
+          />
         </View>
 
         <Text style={{ color, fontWeight: "700", fontSize: 15 }}>

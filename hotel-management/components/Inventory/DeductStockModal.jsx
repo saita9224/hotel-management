@@ -16,18 +16,31 @@ import {
 
 import { useInventory } from "../../context/InventoryContext";
 import { useTheme } from "../../hooks/useTheme";
-
-const REASONS = ["SALE", "COOKING", "DAMAGED", "LOST", "ADJUSTMENT"];
+import { useAuth } from "../../context/AuthContext";
+import { hasPermission } from "../../utils/permissions";
 
 export default function DeductStockModal({ visible, product, onClose }) {
-  const { deductStock } = useInventory();
+  const { deductStock, getReasonsForDirection } = useInventory();
+  const { permissions } = useAuth();
   const { colors } = useTheme();
 
   const [quantity, setQuantity] = useState("");
-  const [reason, setReason] = useState("COOKING");
+  const [reason, setReason] = useState(null); // Will store reason object
   const [notes, setNotes] = useState("");
   const [packaging, setPackaging] = useState(null); // sale-unit label or null = base
   const [submitting, setSubmitting] = useState(false);
+
+  // Get OUT reasons from context
+  const outReasons = getReasonsForDirection("OUT");
+
+  // Set default reason when modal opens or reasons load
+  React.useEffect(() => {
+    if (visible && outReasons.length > 0 && !reason) {
+      // Default to first reason or COOKING if it exists
+      const defaultReason = outReasons.find((r) => r.code === "COOKING") || outReasons[0];
+      setReason(defaultReason);
+    }
+  }, [visible, outReasons, reason]);
 
   const salePackagings = (product?.packagings || []).filter((pk) => pk.is_sale_unit);
   const selectedPk = salePackagings.find((pk) => pk.label === packaging) || null;
@@ -36,7 +49,7 @@ export default function DeductStockModal({ visible, product, onClose }) {
 
   const handleClose = () => {
     setQuantity("");
-    setReason("COOKING");
+    setReason(null);
     setNotes("");
     setPackaging(null);
     onClose?.();
@@ -51,10 +64,22 @@ export default function DeductStockModal({ visible, product, onClose }) {
         "Insufficient Stock",
         `Only ${maxInUnit} ${selectedPk ? selectedPk.label : product.unit} available.`
       );
+    if (!reason)
+      return Alert.alert("Validation", "Please select a reason.");
+
+    // Check if reason requires verification and user has permission
+    if (reason.requiresVerification && reason.verificationPermission) {
+      if (!hasPermission(permissions, reason.verificationPermission)) {
+        return Alert.alert(
+          "Permission Required",
+          `This reason requires ${reason.verificationPermission} permission.`
+        );
+      }
+    }
 
     try {
       setSubmitting(true);
-      await deductStock(product.id, qty, reason, notes || null, packaging);
+      await deductStock(product.id, qty, reason.code, notes || null, packaging);
       handleClose();
     } catch (err) {
       Alert.alert("Error", err?.message || "Failed to deduct stock.");
@@ -160,25 +185,39 @@ export default function DeductStockModal({ visible, product, onClose }) {
 
           {/* Reason */}
           <Text style={[styles.label, { color: colors.tabBarInactive }]}>Reason</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-            {REASONS.map((r) => (
-              <TouchableOpacity
-                key={r}
-                onPress={() => setReason(r)}
-                style={[
-                  styles.pill,
-                  {
-                    backgroundColor: reason === r ? colors.accent : colors.background,
-                    borderColor: reason === r ? colors.accent : colors.border,
-                  },
-                ]}
-              >
-                <Text style={{ color: reason === r ? "#fff" : colors.text, fontWeight: "600" }}>
-                  {r}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
+          {outReasons.length === 0 ? (
+            <Text style={{ color: colors.tabBarInactive, fontSize: 13, marginBottom: 14 }}>
+              No reasons available. Please check your connection or contact admin.
+            </Text>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+              {outReasons.map((r) => {
+                const isSelected = reason?.id === r.id;
+                const requiresVerification = r.requiresVerification && r.verificationPermission &&
+                  !hasPermission(permissions, r.verificationPermission);
+                return (
+                  <TouchableOpacity
+                    key={r.id}
+                    onPress={() => !requiresVerification && setReason(r)}
+                    disabled={requiresVerification}
+                    style={[
+                      styles.pill,
+                      {
+                        backgroundColor: isSelected ? colors.accent : colors.background,
+                        borderColor: isSelected ? colors.accent : colors.border,
+                        opacity: requiresVerification ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: isSelected ? "#fff" : colors.text, fontWeight: "600" }}>
+                      {r.name}
+                      {requiresVerification && " 🔒"}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
 
           {/* Notes */}
           <Text style={[styles.label, { color: colors.tabBarInactive }]}>

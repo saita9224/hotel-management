@@ -35,7 +35,8 @@ const normalizeProduct = (p) => ({
 const normalizeMovement = (m) => ({
   id:            m.id,
   movement_type: m.movementType,
-  reason:        m.reason,
+  reason:        m.reason, // Now an object { id, code, name, ... } or null
+  reasonCode:    m.reasonCode, // Legacy string fallback
   quantity:      Number(m.quantity ?? 0),
   notes:         m.notes || "",
   created_at:    m.createdAt,
@@ -179,7 +180,8 @@ export const fetchStockMovements = async (productId) => {
     `
     query($productId: ID) {
       stockMovements(productId: $productId) {
-        id movementType reason quantity notes createdAt
+        id movementType reasonCode quantity notes createdAt
+        reason { id code name category consumptionType }
         performedBy { name }
         menuItemId orderItemId
         menuItem { id name }
@@ -464,4 +466,132 @@ export const rejectReconciliationService = async (reconciliationId, notes) => {
     { reconciliationId, notes: notes || null }
   );
   return normalizeReconciliation(data.rejectReconciliation);
+};
+
+
+// ======================================================
+// STOCK MOVEMENT REASONS
+// ======================================================
+
+const normalizeReason = (r) => ({
+  id:                    r.id,
+  code:                  r.code,
+  name:                  r.name,
+  appliesToIn:           r.appliesToIn ?? false,
+  appliesToOut:          r.appliesToOut ?? false,
+  requiresExpense:       r.requiresExpense ?? false,
+  isSaleRelated:         r.isSaleRelated ?? false,
+  requiresVerification:  r.requiresVerification ?? false,
+  verificationPermission: r.verificationPermission || null,
+  category:              r.category || null,
+  consumptionType:       r.consumptionType || null,
+  sortOrder:             Number(r.sortOrder ?? 0),
+  isSystem:              r.isSystem ?? false,
+  isActive:              r.isActive ?? true,
+  createdAt:             r.createdAt,
+  updatedAt:             r.updatedAt,
+});
+
+const REASON_FIELDS = `
+  id code name appliesToIn appliesToOut requiresExpense
+  isSaleRelated requiresVerification verificationPermission
+  category consumptionType sortOrder isSystem isActive
+  createdAt updatedAt
+`;
+
+export const fetchStockMovementReasons = async (direction = null) => {
+  const data = await graphqlRequest(
+    `
+    query($direction: String) {
+      stockMovementReasons(direction: $direction) {
+        ${REASON_FIELDS}
+      }
+    }
+  `,
+    { direction }
+  );
+  return (data?.stockMovementReasons || []).map(normalizeReason);
+};
+
+export const fetchStockMovementReason = async (id) => {
+  const data = await graphqlRequest(
+    `
+    query($id: ID!) {
+      stockMovementReason(id: $id) {
+        ${REASON_FIELDS}
+      }
+    }
+  `,
+    { id }
+  );
+  return data?.stockMovementReason ? normalizeReason(data.stockMovementReason) : null;
+};
+
+export const createStockMovementReasonService = async (input) => {
+  const data = await graphqlRequest(
+    `
+    mutation($input: CreateStockMovementReasonInput!) {
+      createStockMovementReason(input: $input) {
+        ${REASON_FIELDS}
+      }
+    }
+  `,
+    {
+      input: {
+        code:                  input.code,
+        name:                  input.name,
+        appliesToIn:           input.appliesToIn ?? false,
+        appliesToOut:          input.appliesToOut ?? false,
+        requiresExpense:       input.requiresExpense ?? false,
+        isSaleRelated:         input.isSaleRelated ?? false,
+        requiresVerification:  input.requiresVerification ?? false,
+        verificationPermission: input.verificationPermission || null,
+        category:              input.category || null,
+        consumptionType:       input.consumptionType || null,
+        sortOrder:             input.sortOrder ?? 0,
+      },
+    }
+  );
+  return normalizeReason(data.createStockMovementReason);
+};
+
+export const updateStockMovementReasonService = async (id, input) => {
+  const data = await graphqlRequest(
+    `
+    mutation($id: ID!, $input: UpdateStockMovementReasonInput!) {
+      updateStockMovementReason(id: $id, input: $input) {
+        ${REASON_FIELDS}
+      }
+    }
+  `,
+    {
+      id,
+      input: {
+        name:                  input.name,
+        appliesToIn:           input.appliesToIn,
+        appliesToOut:          input.appliesToOut,
+        requiresExpense:       input.requiresExpense,
+        isSaleRelated:         input.isSaleRelated,
+        requiresVerification:  input.requiresVerification,
+        verificationPermission: input.verificationPermission,
+        category:              input.category,
+        consumptionType:       input.consumptionType,
+        sortOrder:             input.sortOrder,
+        isActive:              input.isActive,
+      },
+    }
+  );
+  return normalizeReason(data.updateStockMovementReason);
+};
+
+export const deleteStockMovementReasonService = async (id) => {
+  await graphqlRequest(
+    `
+    mutation($id: ID!) {
+      deleteStockMovementReason(id: $id)
+    }
+  `,
+    { id }
+  );
+  return true;
 };

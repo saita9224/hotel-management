@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../hooks/useTheme";
+import { hasPermission, PERMISSIONS } from "../utils/permissions";
 
 const NAV_GROUPS = [
   {
@@ -44,6 +45,14 @@ const NAV_GROUPS = [
     ],
   },
   {
+    id: "inventory",
+    label: "Inventory",
+    icon: "cube-outline",
+    items: [
+      { label: "Stock Movement Reasons", icon: "pricetags-outline", route: "/inventory/reasons", permission: PERMISSIONS.INVENTORY_STOCK_MANAGE_REASONS },
+    ],
+  },
+  {
     id: "account",
     label: "Account",
     icon: "person-circle-outline",
@@ -56,7 +65,7 @@ const NAV_GROUPS = [
 ];
 
 export default function MenuModal() {
-  const { logout, business } = useAuth();
+  const { logout, business, permissions } = useAuth();
   const { colors, scheme } = useTheme();
   const router = useRouter();
   const pathname = usePathname();
@@ -65,8 +74,18 @@ export default function MenuModal() {
   const [expanded, setExpanded] = useState({
     business: true,
     operations: true,
+    inventory: true,
     account: true,
   });
+
+  // Filter nav groups based on permissions
+  const filteredGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      if (!item.permission) return true;
+      return hasPermission(permissions, item.permission);
+    }),
+  })).filter((group) => group.items.length > 0);
 
   const toggleGroup = (id) =>
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -176,7 +195,7 @@ export default function MenuModal() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {NAV_GROUPS.map((group) => {
+        {filteredGroups.map((group) => {
           const open = Boolean(expanded[group.id]);
           return (
             <View key={group.id} style={styles.group}>

@@ -30,6 +30,10 @@ import {
   rejectReconciliationService,
   createProductPackagingService,
   deleteProductPackagingService,
+  fetchStockMovementReasons,
+  createStockMovementReasonService,
+  updateStockMovementReasonService,
+  deleteStockMovementReasonService,
 } from "../services/inventoryService";
 
 const InventoryContext = createContext();
@@ -53,6 +57,8 @@ export const InventoryProvider = ({ children }) => {
   const [products,               setProducts]               = useState([]);
   const [serverCategories,       setServerCategories]       = useState([]);
   const [pendingReconciliations, setPendingReconciliations] = useState([]);
+  const [stockReasons,           setStockReasons]           = useState([]);
+  const [reasonsLoading,         setReasonsLoading]         = useState(false);
   const [loading,                setLoading]                = useState(false);
 
   const { isAuthenticated } = useAuth();
@@ -172,6 +178,55 @@ export const InventoryProvider = ({ children }) => {
     } catch (error) {
       // Error handling
     }
+  };
+
+  // =====================================================
+  // LOAD STOCK MOVEMENT REASONS
+  // =====================================================
+
+  const loadStockReasons = async () => {
+    try {
+      setReasonsLoading(true);
+      const data = await fetchStockMovementReasons();
+      setStockReasons(data);
+    } catch (error) {
+      console.error("Failed to load stock movement reasons:", error);
+    } finally {
+      setReasonsLoading(false);
+    }
+  };
+
+  // Get reasons filtered by direction (IN or OUT)
+  const getReasonsForDirection = (direction) => {
+    if (!stockReasons.length) return [];
+    return stockReasons
+      .filter((r) => r.isActive)
+      .filter((r) => {
+        if (direction === "IN") return r.appliesToIn;
+        if (direction === "OUT") return r.appliesToOut;
+        return true;
+      })
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  };
+
+  // Create a new stock movement reason
+  const createReason = async (input) => {
+    const result = await createStockMovementReasonService(input);
+    await loadStockReasons();
+    return result;
+  };
+
+  // Update an existing stock movement reason
+  const updateReason = async (id, input) => {
+    const result = await updateStockMovementReasonService(id, input);
+    await loadStockReasons();
+    return result;
+  };
+
+  // Delete a stock movement reason
+  const deleteReason = async (id) => {
+    await deleteStockMovementReasonService(id);
+    await loadStockReasons();
   };
 
   // =====================================================
@@ -547,6 +602,7 @@ export const InventoryProvider = ({ children }) => {
       loadProducts();
       loadCategories();
       loadPendingReconciliations();
+      loadStockReasons();
     }
   }, [isAuthenticated]);
 
@@ -554,6 +610,7 @@ export const InventoryProvider = ({ children }) => {
     if (isAuthenticated && isOnline && !isSyncing) {
       loadProducts();
       loadCategories();
+      loadStockReasons();
     }
   }, [isAuthenticated, isOnline, isSyncing]);
 
@@ -692,10 +749,17 @@ export const InventoryProvider = ({ children }) => {
       products: enrichedProducts,
       categories,
       serverCategories,   // full { id, name } objects for forms
+      stockReasons,
+      reasonsLoading,
       loading,
       pendingReconciliations,
       loadProducts,
       loadCategories,
+      loadStockReasons,
+      getReasonsForDirection,
+      createReason,
+      updateReason,
+      deleteReason,
       createCategory,
       loadPendingReconciliations,
       createProduct,
@@ -711,7 +775,7 @@ export const InventoryProvider = ({ children }) => {
       createPackaging,
       deletePackaging,
     }),
-    [enrichedProducts, categories, serverCategories, loading, pendingReconciliations]
+    [enrichedProducts, categories, serverCategories, stockReasons, reasonsLoading, loading, pendingReconciliations]
   );
 
   return (

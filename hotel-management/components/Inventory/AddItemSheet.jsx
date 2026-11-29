@@ -20,14 +20,19 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useInventory } from "../../context/InventoryContext";
 import { useTheme }     from "../../hooks/useTheme";
+import { useAuth }      from "../../context/AuthContext";
+import { hasPermission } from "../../utils/permissions";
 import { suggestCategoryService } from "../../services/inventoryService";
 
-const UNITS   = ["kg", "g", "liters", "ml", "pcs", "bags", "boxes"];
-const REASONS = ["PURCHASE", "RETURN", "ADJUSTMENT"];
+const UNITS = ["kg", "g", "liters", "ml", "pcs", "bags", "boxes"];
 
 export default function AddItemSheet({ onClose }) {
-  const { createProduct, serverCategories, createCategory } = useInventory();
+  const { createProduct, serverCategories, createCategory, getReasonsForDirection } = useInventory();
+  const { permissions } = useAuth();
   const { colors } = useTheme();
+
+  // Get IN reasons for stock addition
+  const inReasons = getReasonsForDirection("IN");
 
   const [form, setForm] = useState({
     name:                "",
@@ -35,7 +40,7 @@ export default function AddItemSheet({ onClose }) {
     category_id:         null,
     unit:                "kg",
     quantity:            0,
-    reason:              "PURCHASE",
+    reason:              null, // Will store reason object
     funded_by_business:  true,
     auto_deduct_on_sale: false,
     low_stock_alert:     true,
@@ -71,6 +76,14 @@ export default function AddItemSheet({ onClose }) {
   const notesRef     = useRef(null);
   const qtyInputRef  = useRef(null);
   const suggestTimer = useRef(null);
+
+  // Set default reason when inReasons loads
+  useEffect(() => {
+    if (inReasons.length > 0 && !form.reason) {
+      const defaultReason = inReasons.find((r) => r.code === "PURCHASE") || inReasons[0];
+      update("reason", defaultReason);
+    }
+  }, [inReasons, form.reason]);
 
   const update = (key, value) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -188,6 +201,16 @@ export default function AddItemSheet({ onClose }) {
       return Alert.alert("Validation", "Item name is required.");
     if (!form.category_id)
       return Alert.alert("Validation", "Please select a category.");
+    if (hasQuantity && !form.reason)
+      return Alert.alert("Validation", "Please select a reason for stock.");
+    if (hasQuantity && form.reason?.requiresVerification && form.reason?.verificationPermission) {
+      if (!hasPermission(permissions, form.reason.verificationPermission)) {
+        return Alert.alert(
+          "Permission Required",
+          `This reason requires ${form.reason.verificationPermission} permission.`
+        );
+      }
+    }
     if (hasPackaging) {
       if (!pkgQtyNum || pkgQtyNum <= 0)
         return Alert.alert("Validation", "Packaging quantity in base units must be greater than zero.");
@@ -204,7 +227,7 @@ export default function AddItemSheet({ onClose }) {
         category_id:         form.category_id,
         unit:                form.unit,
         quantity:            form.quantity,
-        reason:              form.reason,
+        reason:              form.reason?.code || null,
         funded_by_business:  form.funded_by_business,
         auto_deduct_on_sale: form.auto_deduct_on_sale,
         notes:               form.notes.trim() || null,
@@ -586,28 +609,39 @@ export default function AddItemSheet({ onClose }) {
               <Text style={[styles.fieldLabel, { color: colors.tabBarInactive, marginTop: 12 }]}>
                 Reason for Stock
               </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillRow}>
-                {REASONS.map((r) => {
-                  const active = form.reason === r;
-                  return (
-                    <TouchableOpacity
-                      key={r}
-                      onPress={() => update("reason", r)}
-                      style={[
-                        styles.pill,
-                        {
-                          backgroundColor: active ? colors.accent : colors.background,
-                          borderColor:     active ? colors.accent : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text style={{ color: active ? "#fff" : colors.text, fontWeight: "600", fontSize: 13 }}>
-                        {r}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
+              {inReasons.length === 0 ? (
+                <Text style={{ color: colors.tabBarInactive, fontSize: 13, marginBottom: 12 }}>
+                  No reasons available. Please check your connection or contact admin.
+                </Text>
+              ) : (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillRow}>
+                  {inReasons.map((r) => {
+                    const active = form.reason?.id === r.id;
+                    const requiresVerification = r.requiresVerification && r.verificationPermission &&
+                      !hasPermission(permissions, r.verificationPermission);
+                    return (
+                      <TouchableOpacity
+                        key={r.id}
+                        onPress={() => !requiresVerification && update("reason", r)}
+                        disabled={requiresVerification}
+                        style={[
+                          styles.pill,
+                          {
+                            backgroundColor: active ? colors.accent : colors.background,
+                            borderColor:     active ? colors.accent : colors.border,
+                            opacity: requiresVerification ? 0.5 : 1,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: active ? "#fff" : colors.text, fontWeight: "600", fontSize: 13 }}>
+                          {r.name}
+                          {requiresVerification && " 🔒"}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
 
               <View style={[styles.toggleRow, { borderColor: colors.border, backgroundColor: colors.background }]}>
                 <View style={{ flex: 1 }}>

@@ -2,7 +2,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 4, // bumped to add products.packagings (JSON)
+  version: 5, // bumped to add stock_movement_reasons table
 
   tables: [
     tableSchema({
@@ -182,6 +182,27 @@ export default appSchema({
         { name: 'created_at',    type: 'number' }, // Unix timestamp (ms)
         { name: 'updated_at',    type: 'number' }, // Unix timestamp (ms)
         { name: 'synced',        type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'stock_movement_reasons',
+      columns: [
+        { name: 'code',                  type: 'string', isIndexed: true },
+        { name: 'name',                  type: 'string' },
+        { name: 'applies_to_in',         type: 'boolean' },
+        { name: 'applies_to_out',        type: 'boolean' },
+        { name: 'requires_expense',      type: 'boolean' },
+        { name: 'is_sale_related',       type: 'boolean' },
+        { name: 'requires_verification', type: 'boolean' },
+        { name: 'verification_permission', type: 'string', isOptional: true },
+        { name: 'category',              type: 'string', isOptional: true },
+        { name: 'consumption_type',      type: 'string', isOptional: true },
+        { name: 'sort_order',            type: 'number' },
+        { name: 'is_system',             type: 'boolean' },
+        { name: 'is_active',             type: 'boolean' },
+        { name: 'created_at',            type: 'number' },
+        { name: 'updated_at',            type: 'number' },
+        { name: 'synced',                type: 'boolean' },
       ],
     }),
   ],
