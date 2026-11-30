@@ -30,6 +30,8 @@ import ReceiptDetailSheet from "../../components/POS/ReceiptDetailSheet";
 import OpenSessionModal from "../../components/POS/OpenSessionModal";
 import CloseSessionModal from "../../components/POS/CloseSessionModal";
 import CashierPaymentSheet from "../../components/POS/CashierPaymentSheet";
+import SessionStatusCard from "../../components/POS/SessionStatusCard";
+import EmptyState from "../../components/common/EmptyState";
 
 const SCREEN_HEIGHT = Dimensions.get("window").height;
 
@@ -174,13 +176,27 @@ function DraftReceiptActions({ visible, receipt, deleting, onClose, onDelete, co
 
 // ── WAITER VIEW ───────────────────────────────────────────
 
-function WaiterView({ colors, onEditReceipt, onViewReceipt, onDeleteDraftPress }) {
+function WaiterView({
+  colors,
+  session,
+  onEditReceipt,
+  onViewReceipt,
+  onDeleteDraftPress,
+  onNewOrder,
+  onOpenSession,
+  onCloseSession,
+}) {
   const { receipts, loading, getSummary } = usePOS();
   const { totalSales, pendingCount, todayCount } = getSummary();
+  const [statusFilter, setStatusFilter] = useState(null); // null | "PENDING"
 
   const myReceipts = receipts.filter(
     (r) => !["PAID", "REFUNDED"].includes(r.status)
   );
+
+  const visibleReceipts = statusFilter
+    ? myReceipts.filter((r) => r.status === statusFilter)
+    : myReceipts;
 
   const handlePress = (receipt) => {
     if (EDITABLE_STATUSES.has(receipt.status)) {
@@ -190,28 +206,48 @@ function WaiterView({ colors, onEditReceipt, onViewReceipt, onDeleteDraftPress }
     }
   };
 
+  const togglePendingFilter = () =>
+    setStatusFilter((f) => (f === "PENDING" ? null : "PENDING"));
+
   return (
     <>
+      <SessionStatusCard
+        session={session}
+        onOpenSession={onOpenSession}
+        onCloseSession={onCloseSession}
+      />
+
       <View style={[styles.summaryContainer, { paddingHorizontal: 20 }]}>
-        <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <TouchableOpacity
+          style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+          onPress={() => setStatusFilter(null)}
+          activeOpacity={0.7}
+        >
           <Ionicons name="receipt-outline" size={22} color={colors.accent} />
           <Text style={[styles.summaryValue, { color: colors.text }]}>
             {todayCount}
           </Text>
           <Text style={[styles.summaryLabel, { color: colors.tabBarInactive }]}>
-            Today
+            Orders today
           </Text>
-        </View>
+        </TouchableOpacity>
 
-        <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <TouchableOpacity
+          style={[styles.summaryCard, {
+            backgroundColor: colors.card,
+            borderColor: statusFilter === "PENDING" ? "#FF9F0A" : colors.border,
+          }]}
+          onPress={togglePendingFilter}
+          activeOpacity={0.7}
+        >
           <Ionicons name="hourglass-outline" size={22} color="#FF9F0A" />
           <Text style={[styles.summaryValue, { color: colors.text }]}>
             {pendingCount}
           </Text>
           <Text style={[styles.summaryLabel, { color: colors.tabBarInactive }]}>
-            Pending
+            Pending orders
           </Text>
-        </View>
+        </TouchableOpacity>
 
         <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Ionicons name="cash-outline" size={22} color="#30D158" />
@@ -219,7 +255,7 @@ function WaiterView({ colors, onEditReceipt, onViewReceipt, onDeleteDraftPress }
             KES {formatKES(totalSales)}
           </Text>
           <Text style={[styles.summaryLabel, { color: colors.tabBarInactive }]}>
-            Sales
+            Sales today
           </Text>
         </View>
       </View>
@@ -232,7 +268,7 @@ function WaiterView({ colors, onEditReceipt, onViewReceipt, onDeleteDraftPress }
         <ActivityIndicator color={colors.accent} style={{ marginTop: 40 }} />
       ) : (
         <FlatList
-          data={myReceipts}
+          data={visibleReceipts}
           keyExtractor={(item) => item.id?.toString()}
           renderItem={({ item }) => (
             <ReceiptCard
@@ -246,14 +282,21 @@ function WaiterView({ colors, onEditReceipt, onViewReceipt, onDeleteDraftPress }
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 120, paddingHorizontal: 20 }}
           ListEmptyComponent={
-            <Text style={{
-              color: colors.tabBarInactive,
-              textAlign: "center",
-              marginTop: 20,
-              opacity: 0.6,
-            }}>
-              No orders yet. Tap + to start.
-            </Text>
+            statusFilter ? (
+              <EmptyState
+                icon="hourglass-outline"
+                title="No pending orders"
+                description="Orders waiting for payment will appear here."
+              />
+            ) : (
+              <EmptyState
+                icon="receipt-outline"
+                title="No orders yet"
+                description="Your recent sales and orders will appear here once transactions are created."
+                actionLabel="Create your first order"
+                onAction={onNewOrder}
+              />
+            )
           }
         />
       )}
@@ -604,9 +647,13 @@ export default function OrdersScreen() {
         {activeView === "waiter" ? (
           <WaiterView
             colors={colors}
+            session={session}
             onEditReceipt={handleEditReceipt}
             onViewReceipt={handleViewReceipt}
             onDeleteDraftPress={handleDeleteDraftPress}
+            onNewOrder={() => openPOS(null)}
+            onOpenSession={() => setShowOpenSession(true)}
+            onCloseSession={() => setShowCloseSession(true)}
           />
         ) : (
           <CashierView
@@ -617,7 +664,7 @@ export default function OrdersScreen() {
 
       </SafeAreaView>
 
-      {/* FABs — waiter only */}
+      {/* FAB — waiter only */}
       {activeView === "waiter" && (
         <View style={styles.fabContainer}>
           <TouchableOpacity
@@ -628,22 +675,6 @@ export default function OrdersScreen() {
           >
             <Ionicons name="add" size={24} color="#fff" />
             <Text style={styles.fabLabel}>New Order</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.eyeButton, { backgroundColor: colors.card }]}
-            onPress={() => session ? setShowCloseSession(true) : setShowOpenSession(true)}
-            accessibilityRole="button"
-            accessibilityLabel={session ? "Close session" : "Open session"}
-          >
-            <Ionicons
-              name={session ? "lock-open-outline" : "eye-outline"}
-              size={22}
-              color={session ? "#30D158" : colors.accent}
-            />
-            <Text style={[styles.eyeLabel, { color: session ? "#30D158" : colors.accent }]}>
-              {session ? "Session" : "Open"}
-            </Text>
           </TouchableOpacity>
         </View>
       )}
@@ -740,7 +771,7 @@ const styles = StyleSheet.create({
     flex: 1, alignItems: "center",
     paddingVertical: 10, borderRadius: 12, borderWidth: 1,
   },
-  summaryValue: { fontSize: 15, fontWeight: "700", marginTop: 4 },
+  summaryValue: { fontSize: 17, fontWeight: "700", marginTop: 4 },
   summaryLabel: { fontSize: 12, marginTop: 2 },
 
   sectionTitle: { fontSize: 16, fontWeight: "600", marginBottom: 10 },
@@ -768,11 +799,6 @@ const styles = StyleSheet.create({
   },
   fabLabeled: { flexDirection: "row", gap: 8, paddingHorizontal: 22 },
   fabLabel: { color: "#fff", fontWeight: "700", fontSize: 15 },
-  eyeButton: {
-    marginTop: 10, width: 50, height: 50, borderRadius: 25,
-    justifyContent: "center", alignItems: "center", elevation: 3,
-  },
-  eyeLabel: { fontSize: 9, fontWeight: "700", marginTop: 1 },
 
   backdrop: {
     ...StyleSheet.absoluteFillObject,

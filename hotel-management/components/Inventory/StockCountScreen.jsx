@@ -16,6 +16,9 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useInventory } from "../../context/InventoryContext";
 import { useTheme } from "../../hooks/useTheme";
+import SearchBar from "../common/SearchBar";
+import FilterChips from "../common/FilterChips";
+import EmptyState from "../common/EmptyState";
 
 const formatQty = (v) => Number(v || 0).toLocaleString("en-KE", {
   minimumFractionDigits: 0,
@@ -53,6 +56,8 @@ function CountEntryPhase({ products, onSubmit, colors }) {
   const [counts,     setCounts]     = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [filter,     setFilter]     = useState("");
+  const [category,   setCategory]   = useState(null);
+  const [countedOnly, setCountedOnly] = useState(null); // null | "counted" | "uncounted"
 
   const updateCount = (id, value) =>
     setCounts((prev) => ({ ...prev, [id]: value }));
@@ -62,24 +67,42 @@ function CountEntryPhase({ products, onSubmit, colors }) {
     [products]
   );
 
+  const categories = useMemo(() => {
+    const names = [...new Set(
+      stockedProducts.map((p) => p.category?.name).filter(Boolean)
+    )];
+    return names.map((n) => ({ key: n, label: n }));
+  }, [stockedProducts]);
+
   const filtered = useMemo(() => {
-    if (!filter.trim()) return stockedProducts;
-    return stockedProducts.filter((p) =>
-      p.name.toLowerCase().includes(filter.toLowerCase())
-    );
-  }, [stockedProducts, filter]);
+    let list = stockedProducts;
+    if (filter.trim()) {
+      const q = filter.toLowerCase();
+      list = list.filter((p) => p.name.toLowerCase().includes(q));
+    }
+    if (category) {
+      list = list.filter((p) => p.category?.name === category);
+    }
+    if (countedOnly === "counted") {
+      list = list.filter((p) => counts[p.id] !== undefined && counts[p.id] !== "");
+    } else if (countedOnly === "uncounted") {
+      list = list.filter((p) => counts[p.id] === undefined || counts[p.id] === "");
+    }
+    return list;
+  }, [stockedProducts, filter, category, countedOnly, counts]);
 
   const filledCount = Object.values(counts).filter(
     (v) => v !== "" && v !== undefined
   ).length;
 
   const handleSubmit = async () => {
+    // Only submit items the user actually counted.
+    // Uncounted items are left out entirely — no fake "match" reconciliations.
     const entries = stockedProducts
+      .filter((p) => counts[p.id] !== undefined && counts[p.id] !== "")
       .map((p) => ({
         product_id:       p.id,
-        counted_quantity: counts[p.id] !== undefined && counts[p.id] !== ""
-          ? Number(counts[p.id])
-          : p.current_stock,
+        counted_quantity: Number(counts[p.id]),
       }))
       .filter((e) => !isNaN(e.counted_quantity) && e.counted_quantity >= 0);
 
@@ -88,9 +111,12 @@ function CountEntryPhase({ products, onSubmit, colors }) {
       return;
     }
 
+    const uncounted = stockedProducts.length - entries.length;
     Alert.alert(
       "Submit Stock Count?",
-      `You've entered ${filledCount} of ${stockedProducts.length} items. Unfilled items will be assumed to match the system.`,
+      uncounted > 0
+        ? `Submitting ${entries.length} counted item${entries.length > 1 ? "s" : ""}. ${uncounted} uncounted item${uncounted > 1 ? "s will" : " will"} be left unchanged.`
+        : `Submitting ${entries.length} item${entries.length > 1 ? "s" : ""}.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -125,6 +151,11 @@ function CountEntryPhase({ products, onSubmit, colors }) {
               {product.name}
             </Text>
             {entered && diff !== null && <DiffPill diff={diff} />}
+            {!entered && (
+              <Text style={{ color: colors.tabBarInactive, fontSize: 11, fontStyle: "italic" }}>
+                Not counted
+              </Text>
+            )}
           </View>
           <Text style={{ color: colors.tabBarInactive, fontSize: 12, marginTop: 2 }}>
             {categoryName}
@@ -135,21 +166,26 @@ function CountEntryPhase({ products, onSubmit, colors }) {
           </Text>
         </View>
 
-        <TextInput
-          style={[
-            styles.countInput,
-            {
-              borderColor:     entered ? colors.accent : colors.border,
-              color:           colors.text,
-              backgroundColor: colors.background,
-            },
-          ]}
-          keyboardType="numeric"
-          placeholder={String(product.current_stock)}
-          placeholderTextColor={colors.tabBarInactive}
-          value={value}
-          onChangeText={(v) => updateCount(product.id, v)}
-        />
+        <View style={styles.inputWrap}>
+          <TextInput
+            style={[
+              styles.countInput,
+              {
+                borderColor:     entered ? colors.accent : colors.border,
+                color:           colors.text,
+                backgroundColor: colors.background,
+              },
+            ]}
+            keyboardType="decimal-pad"
+            placeholder="Qty"
+            placeholderTextColor={colors.tabBarInactive}
+            value={value}
+            onChangeText={(v) => updateCount(product.id, v)}
+          />
+          <Text style={{ color: colors.tabBarInactive, fontSize: 11, marginTop: 2 }}>
+            {product.unit}
+          </Text>
+        </View>
       </View>
     );
   };
@@ -186,12 +222,29 @@ function CountEntryPhase({ products, onSubmit, colors }) {
       </View>
 
       {/* Search */}
-      <TextInput
-        style={[styles.search, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border }]}
-        placeholder="Search items..."
-        placeholderTextColor={colors.tabBarInactive}
+      <SearchBar
         value={filter}
         onChangeText={setFilter}
+        placeholder="Search items..."
+        style={{ marginBottom: 8 }}
+      />
+
+      {/* Category + counted filters */}
+      {categories.length > 0 && (
+        <FilterChips
+          options={categories}
+          selected={category}
+          onSelect={setCategory}
+        />
+      )}
+      <FilterChips
+        options={[
+          { key: "counted",   label: "Counted" },
+          { key: "uncounted", label: "Uncounted" },
+        ]}
+        selected={countedOnly}
+        onSelect={setCountedOnly}
+        allLabel="All items"
       />
 
       {/* List */}
@@ -199,11 +252,19 @@ function CountEntryPhase({ products, onSubmit, colors }) {
         data={filtered}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
-        contentContainerStyle={{ paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: 120, paddingTop: 4 }}
         ListEmptyComponent={
-          <Text style={{ color: colors.tabBarInactive, textAlign: "center", marginTop: 40 }}>
-            No stocked items found.
-          </Text>
+          <EmptyState
+            icon="search-outline"
+            title="No items found"
+            description={
+              countedOnly === "counted"
+                ? "No items have been counted yet."
+                : countedOnly === "uncounted"
+                ? "All items have been counted."
+                : "Try a different search or filter."
+            }
+          />
         }
       />
 
@@ -555,10 +616,9 @@ const styles = StyleSheet.create({
   progressBar: { height: 4, borderRadius: 2, overflow: "hidden", marginTop: 4 },
   progressFill:{ height: "100%", borderRadius: 2 },
 
-  search: { borderWidth: 1, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 14, fontSize: 14, marginBottom: 10 },
-
   countRow:  { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: 10, padding: 12, marginBottom: 8, gap: 10 },
-  countInput:{ borderWidth: 1, borderRadius: 8, padding: 8, fontSize: 14, width: 80, textAlign: "center" },
+  inputWrap: { alignItems: "center" },
+  countInput:{ borderWidth: 1, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10, fontSize: 14, width: 80, textAlign: "center" },
 
   resultCard:  { borderWidth: 1, borderRadius: 12, padding: 14, marginBottom: 10 },
   figuresRow:  { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 12, paddingTop: 10, borderTopWidth: 1, gap: 4 },

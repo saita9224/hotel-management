@@ -6,7 +6,6 @@ import {
   Text,
   FlatList,
   StyleSheet,
-  TextInput,
   TouchableOpacity,
   ScrollView,
   BackHandler,
@@ -29,14 +28,18 @@ import DeductStockModal  from "../../components/Inventory/DeductStockModal";
 import PackagingSheet    from "../../components/Inventory/PackagingSheet";
 import StockHistorySheet from "../../components/Inventory/StockHistorySheet";
 import StockCountScreen  from "../../components/Inventory/StockCountScreen";
+import SearchBar         from "../../components/common/SearchBar";
+import FilterChips       from "../../components/common/FilterChips";
+import EmptyState        from "../../components/common/EmptyState";
+import { SemanticColors } from "../../theme/tokens";
 
 const SCREEN_HEIGHT = Dimensions.get("window").height;
 const SHEET_HEIGHT  = SCREEN_HEIGHT * 0.82;
 
 const STOCK_COLORS = {
-  ok:  "#30D158",
-  low: "#FF9F0A",
-  out: "#FF453A",
+  ok:  SemanticColors.success,
+  low: SemanticColors.warning,
+  out: SemanticColors.danger,
 };
 
 const TABS = [
@@ -196,7 +199,9 @@ export default function InventoryScreen() {
       <View key={product.id} style={[styles.productCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={styles.rowBetween}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
-            <Text style={[styles.productName, { color: colors.text }]}>{product.name}</Text>
+            <Text style={[styles.productName, { color: colors.text }]} numberOfLines={1}>
+              {product.name}
+            </Text>
             {product.auto_deduct_on_sale && (
               <View style={[styles.posBadge, { backgroundColor: colors.accent + "20" }]}>
                 <Text style={{ color: colors.accent, fontSize: 10, fontWeight: "700" }}>POS</Text>
@@ -212,12 +217,12 @@ export default function InventoryScreen() {
 
         {/* Show category name as a subtle tag */}
         {product.category?.name && (
-          <Text style={{ color: colors.tabBarInactive, fontSize: 11, marginTop: 2 }}>
+          <Text style={{ color: colors.tabBarInactive, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
             {product.category.name}
           </Text>
         )}
 
-        <Text style={{ color: stockColor, fontWeight: "700", marginTop: 4 }}>
+        <Text style={{ color: stockColor, fontWeight: "700", fontSize: 18, marginTop: 6 }}>
           {product.current_stock} {product.unit}
           {(() => {
             const salePkgs = (product.packagings || []).filter((pk) => pk.is_sale_unit && pk.quantity_in_base > 0);
@@ -235,21 +240,21 @@ export default function InventoryScreen() {
 
         <View style={styles.actions}>
           <TouchableOpacity
-            style={[styles.actionBtn, { borderColor: colors.accent, backgroundColor: colors.accent + "15" }]}
+            style={[styles.actionBtnPrimary, { backgroundColor: colors.accent }]}
             onPress={() => { setSelectedProduct(product); setShowDeduct(true); }}
           >
-            <Ionicons name="remove-circle-outline" size={14} color={colors.accent} />
-            <Text style={{ color: colors.accent, fontWeight: "600", fontSize: 12 }}>Deduct</Text>
+            <Ionicons name="remove-circle-outline" size={14} color="#fff" />
+            <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12 }}>Deduct</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.actionBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
+            style={[styles.actionBtn, { borderColor: colors.border }]}
             onPress={() => { setSelectedProduct(product); setShowHistory(true); }}
           >
             <Ionicons name="time-outline" size={14} color={colors.tabBarInactive} />
             <Text style={{ color: colors.tabBarInactive, fontWeight: "600", fontSize: 12 }}>History</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.actionBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
+            style={[styles.actionBtn, { borderColor: colors.border }]}
             onPress={() => { setSelectedProduct(product); setShowPackaging(true); }}
           >
             <Ionicons name="pricetags-outline" size={14} color={colors.tabBarInactive} />
@@ -274,46 +279,30 @@ export default function InventoryScreen() {
       <SafeAreaView style={styles.safeArea} edges={["top"]}>
         {activeTab === "inventory" && (
           <>
-            <TextInput
+            <SearchBar
               value={searchQuery}
               onChangeText={setSearchQuery}
-              style={[styles.searchBar, { backgroundColor: colors.card, color: colors.text, borderColor: colors.border }]}
-              placeholder="Search items..."
-              placeholderTextColor={colors.tabBarInactive}
+              placeholder="Search products..."
+              style={{ marginBottom: 8 }}
             />
-            <View style={[styles.categoryContainer, { backgroundColor: colors.card }]}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                {categories.map((cat) => {
-                  const selected = cat === selectedCategory;
-                  return (
-                    <TouchableOpacity
-                      key={cat}
-                      onPress={() => setSelectedCategory(cat)}
-                      style={[
-                        styles.categoryPill,
-                        {
-                          backgroundColor: selected ? colors.accent : colors.background,
-                          borderColor:     selected ? colors.accent : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text style={{ color: selected ? "#fff" : colors.text, fontWeight: "500" }}>
-                        {cat}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </View>
+            <FilterChips
+              options={categories
+                .filter((c) => c !== "All")
+                .map((c) => ({ key: c, label: c }))}
+              selected={selectedCategory === "All" ? null : selectedCategory}
+              onSelect={(key) => setSelectedCategory(key ?? "All")}
+            />
             <FlatList
               data={categoryGroups}
               keyExtractor={(item) => item.category}
               renderItem={renderGroup}
-              contentContainerStyle={{ paddingBottom: 120, paddingHorizontal: 16 }}
+              contentContainerStyle={{ paddingBottom: 120, paddingHorizontal: 16, paddingTop: 4 }}
               ListEmptyComponent={
-                <Text style={{ color: colors.tabBarInactive, textAlign: "center", marginTop: 40 }}>
-                  No items found.
-                </Text>
+                <EmptyState
+                  icon="cube-outline"
+                  title="No items found"
+                  description="Try a different search or category."
+                />
               }
             />
           </>
@@ -323,12 +312,12 @@ export default function InventoryScreen() {
 
       {activeTab === "inventory" && (
         <TouchableOpacity
-          style={[styles.fab, styles.fabLabeled, { backgroundColor: colors.accent }]}
+          style={[styles.fab, { backgroundColor: colors.accent }]}
           onPress={openSheet}
           accessibilityRole="button"
           accessibilityLabel="Add item"
         >
-          <Ionicons name="add" size={24} color="#fff" />
+          <Ionicons name="add" size={18} color="#fff" />
           <Text style={styles.fabLabel}>Add Item</Text>
         </TouchableOpacity>
       )}
@@ -378,9 +367,6 @@ export default function InventoryScreen() {
 const styles = StyleSheet.create({
   root:              { flex: 1 },
   safeArea:          { flex: 1, paddingHorizontal: 16 },
-  searchBar:         { borderWidth: 1, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 15, fontSize: 14, marginBottom: 6 },
-  categoryContainer: { borderRadius: 10, paddingVertical: 4, paddingHorizontal: 8, marginBottom: 10 },
-  categoryPill:      { paddingVertical: 6, paddingHorizontal: 15, borderRadius: 20, borderWidth: 1, marginRight: 10 },
   group:             { marginBottom: 16 },
   categoryLabel:     { fontSize: 11, fontWeight: "700", letterSpacing: 1, marginBottom: 8, marginTop: 4 },
   productCard:       { borderWidth: 1, borderRadius: 10, padding: 12, marginBottom: 8 },
@@ -389,10 +375,10 @@ const styles = StyleSheet.create({
   posBadge:          { paddingVertical: 2, paddingHorizontal: 6, borderRadius: 6 },
   rowBetween:        { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   actions:           { flexDirection: "row", gap: 8, marginTop: 10 },
-  actionBtn:         { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 6, borderWidth: 1 },
-  fab:               { position: "absolute", bottom: 24, right: 16, height: 55, borderRadius: 28, justifyContent: "center", alignItems: "center", elevation: 5, zIndex: 5 },
-  fabLabeled:        { flexDirection: "row", gap: 8, paddingHorizontal: 20 },
-  fabLabel:          { color: "#fff", fontWeight: "700", fontSize: 15 },
+  actionBtnPrimary:  { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 7, paddingHorizontal: 14, borderRadius: 8 },
+  actionBtn:         { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 7, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1 },
+  fab:               { position: "absolute", bottom: 24, right: 16, height: 48, borderRadius: 24, flexDirection: "row", gap: 6, paddingHorizontal: 18, justifyContent: "center", alignItems: "center", elevation: 5, zIndex: 5 },
+  fabLabel:          { color: "#fff", fontWeight: "700", fontSize: 14 },
   backdrop:          { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.45)", zIndex: 10 },
   sheet:             { position: "absolute", bottom: 0, left: 0, right: 0, height: SHEET_HEIGHT, borderTopLeftRadius: 20, borderTopRightRadius: 20, zIndex: 11, elevation: 16, paddingHorizontal: 16, paddingBottom: 16 },
   dragHandleRow:     { alignItems: "center", paddingVertical: 10 },

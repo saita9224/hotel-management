@@ -21,7 +21,7 @@ const icons = {
 };
 
 function TabsContent() {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const insets = useSafeAreaInsets();
 
   return (
@@ -41,7 +41,7 @@ function TabsContent() {
           paddingTop: 4,
         },
         tabBarActiveTintColor: colors.tabBarActive,
-        tabBarInactiveTintColor: colors.tabBarInactive,
+        tabBarInactiveTintColor: scheme === "dark" ? "#A3A3A3" : colors.tabBarInactive,
 
         tabBarIcon: ({ color, size }) => {
           const iconName = icons[route.name] ?? "help-circle-outline";

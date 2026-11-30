@@ -124,7 +124,7 @@ export default function ExpensesScreen() {
 
   const renderContent = () => {
     if (activeTab === "table") return <ExpenseTable expenses={expenses} onPayBalance={openPayments} onSupplierPress={openSupplier} />;
-    if (activeTab === "summary") return <SupplierDebtSummary />;
+    if (activeTab === "summary") return <SupplierDebtSummary onSupplierPress={openSupplier} />;
     if (activeTab === "supplier") return <SupplierExpenses supplier={selectedSupplier} onClose={closeSupplier} />;
     return null;
   };
@@ -137,12 +137,12 @@ export default function ExpensesScreen() {
 
       {activeTab === "table" && (
         <TouchableOpacity
-          style={[styles.fab, styles.fabLabeled, { backgroundColor: colors.accent }]}
+          style={[styles.fab, { backgroundColor: colors.accent }]}
           onPress={openSheet}
           accessibilityRole="button"
           accessibilityLabel="Add expense"
         >
-          <Ionicons name="add" size={24} color="#fff" />
+          <Ionicons name="add" size={18} color="#fff" />
           <Text style={styles.fabLabel}>Add Expense</Text>
         </TouchableOpacity>
       )}
@@ -178,9 +178,8 @@ export default function ExpensesScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   safeArea: { flex: 1, paddingHorizontal: 16 },
-  fab: { position: "absolute", bottom: 24, right: 16, height: 55, borderRadius: 28, justifyContent: "center", alignItems: "center", elevation: 5, zIndex: 5 },
-  fabLabeled: { flexDirection: "row", gap: 8, paddingHorizontal: 20 },
-  fabLabel: { color: "#fff", fontWeight: "700", fontSize: 15 },
+  fab: { position: "absolute", bottom: 24, right: 16, height: 48, borderRadius: 24, flexDirection: "row", gap: 6, paddingHorizontal: 18, justifyContent: "center", alignItems: "center", elevation: 5, zIndex: 5 },
+  fabLabel: { color: "#fff", fontWeight: "700", fontSize: 14 },
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.45)", zIndex: 10 },
   sheet: { position: "absolute", bottom: 0, left: 0, right: 0, height: SHEET_HEIGHT, borderTopLeftRadius: 20, borderTopRightRadius: 20, zIndex: 11, elevation: 16, paddingHorizontal: 16, paddingBottom: 16 },
   dragHandleRow: { alignItems: "center", paddingVertical: 10 },
