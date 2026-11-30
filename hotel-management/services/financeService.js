@@ -1,8 +1,8 @@
 // services/financeService.js
 
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { database } from "../database";
 import { Q } from "@nozbe/watermelondb";
+import { restRequest } from "../lib/graphql";
 
 const API_ENV = process.env.EXPO_PUBLIC_API_ENV ?? "production";
 const IS_LOCAL = API_ENV === "local";
@@ -13,25 +13,6 @@ const BASE_HOST = IS_LOCAL
 
 const PROTOCOL = IS_LOCAL ? "http" : "https";
 const BASE_URL = `${PROTOCOL}://${BASE_HOST}`;
-
-async function getAuthHeaders() {
-  const pairs = await AsyncStorage.multiGet(["token", "schemaName"]);
-  const token = pairs[0][1];
-  const schemaName = pairs[1][1];
-
-  const headers = {
-    "Content-Type": "application/json",
-  };
-
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
-  if (schemaName) {
-    headers["X-Tenant"] = schemaName;
-  }
-
-  return headers;
-}
 
 export class FinancePermissionError extends Error {
   constructor(message = "You do not have permission to view finance reports.") {
@@ -46,10 +27,9 @@ export class FinancePermissionError extends Error {
 // ============================================================================
 
 export async function fetchPnLFromApi(startDate, endDate) {
-  const headers = await getAuthHeaders();
   const url = `${BASE_URL}/finance/pnl/?start=${encodeURIComponent(startDate)}&end=${encodeURIComponent(endDate)}`;
 
-  const response = await fetch(url, { method: "GET", headers });
+  const response = await restRequest(url, { method: "GET" });
 
   if (response.status === 403) {
     throw new FinancePermissionError();
@@ -70,10 +50,9 @@ export async function fetchPnLFromApi(startDate, endDate) {
 }
 
 export async function fetchBalanceFromApi(asOfDate) {
-  const headers = await getAuthHeaders();
   const url = `${BASE_URL}/finance/balance/?as_of=${encodeURIComponent(asOfDate)}`;
 
-  const response = await fetch(url, { method: "GET", headers });
+  const response = await restRequest(url, { method: "GET" });
 
   if (response.status === 403) {
     throw new FinancePermissionError();
@@ -92,10 +71,9 @@ export async function fetchBalanceFromApi(asOfDate) {
 }
 
 export async function fetchAgingFromApi() {
-  const headers = await getAuthHeaders();
   const url = `${BASE_URL}/finance/aging/`;
 
-  const response = await fetch(url, { method: "GET", headers });
+  const response = await restRequest(url, { method: "GET" });
 
   if (response.status === 403) {
     throw new FinancePermissionError();

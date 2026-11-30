@@ -36,7 +36,7 @@ const VERIFY_MUTATION = `
       email: $email, pin: $pin,
       name: $name, password: $password
     ) {
-      token userId name email
+      token refreshToken userId name email
       roles permissions schemaName isNewUser
     }
   }

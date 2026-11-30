@@ -1,7 +1,6 @@
 // services/businessService.js
 
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { graphqlRequest, graphqlUploadRequest, API_BASE_URL } from "../lib/graphql";
+import { graphqlRequest, graphqlUploadRequest, restRequest, API_BASE_URL } from "../lib/graphql";
 
 export const GET_BUSINESS_QUERY = `
   query GetBusiness {
@@ -61,11 +60,6 @@ export async function fetchBusinessDetails() {
  * @returns {Promise<{ logoUrl: string, businessName: string }>}
  */
 export async function uploadBusinessLogoREST(fileObject) {
-  const token = await AsyncStorage.getItem("token");
-  if (!token) {
-    throw new Error("No auth token found in storage.");
-  }
-
   const formData = new FormData();
   formData.append("logo", {
     uri: fileObject.uri,
@@ -73,9 +67,8 @@ export async function uploadBusinessLogoREST(fileObject) {
     type: fileObject.type || "image/jpeg",
   });
 
-  const response = await fetch(LOGO_UPLOAD_URL, {
+  const response = await restRequest(LOGO_UPLOAD_URL, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
     // Do NOT set Content-Type — fetch generates the multipart boundary
     body: formData,
   });

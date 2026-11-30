@@ -1,7 +1,10 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { Q } from "@nozbe/watermelondb";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { publicRequest } from "../lib/graphql";
+import {
+  publicRequest,
+  refreshTokens,
+} from "../lib/graphql";
 import {
   AUTH_STORAGE_KEYS,
   clearStoredSession,
@@ -10,6 +13,9 @@ import {
   setPin as setPinStorage,
   verifyPin as verifyPinStorage,
   clearPin,
+  storeTokens,
+  getAccessToken,
+  getRefreshToken,
 } from "../lib/authSession";
 import database from "../database";
 import { SyncQueue } from "../database/syncQueue";
@@ -22,6 +28,7 @@ const GOOGLE_AUTH_MUTATION = `
   mutation GoogleAuth($idToken: String!, $businessName: String) {
     googleAuth(idToken: $idToken, businessName: $businessName) {
       token
+      refreshToken
       userId
       name
       email
@@ -39,6 +46,7 @@ const LOGIN_MUTATION = `
       __typename
       ... on LoginPayload {
         token
+        refreshToken
         userId
         name
         email
@@ -58,10 +66,19 @@ const LOGIN_MUTATION = `
   }
 `;
 
+const LOGOUT_MUTATION = `
+  mutation Logout($refreshToken: String!) {
+    logout(refreshToken: $refreshToken) {
+      message
+    }
+  }
+`;
+
 const LOGIN_WITH_BUSINESS_MUTATION = `
   mutation LoginWithBusiness($email: String!, $password: String!, $schemaName: String!) {
     loginWithBusiness(email: $email, password: $password, schemaName: $schemaName) {
       token
+      refreshToken
       userId
       name
       email
@@ -176,19 +193,40 @@ export function AuthProvider({ children }) {
         const pairs  = await AsyncStorage.multiGet(AUTH_STORAGE_KEYS);
         const stored = Object.fromEntries(pairs.map(([k, v]) => [k, v]));
 
-        if (stored.token && stored.schemaName) {
-          setToken(stored.token);
-          setSchemaName(stored.schemaName);
-          setRoles(stored.roles           ? JSON.parse(stored.roles)       : []);
-          setPermissions(stored.permissions ? JSON.parse(stored.permissions) : []);
-          setIsEmailVerified(
-            stored.isEmailVerified !== null && stored.isEmailVerified !== undefined
-              ? JSON.parse(stored.isEmailVerified)
-              : true
-          );
-          await loadCachedBusiness(stored.schemaName);
-          await refreshPinStatus();
-          refreshBusiness(stored.schemaName);
+        const accessToken  = await getAccessToken();
+        const refreshToken = await getRefreshToken();
+
+        if (stored.schemaName && (accessToken || refreshToken)) {
+          // Exchange the refresh token for a fresh access token on
+          // every cold start — the stored access token may be expired.
+          // If refresh fails (offline, revoked), fall back to the
+          // stored access token; requests will retry-refresh later.
+          let sessionToken = accessToken;
+          if (refreshToken) {
+            try {
+              sessionToken = await refreshTokens();
+            } catch {
+              // keep accessToken if we have one
+            }
+          }
+
+          if (!sessionToken) {
+            await clearStoredSession();
+            clearSessionState();
+          } else {
+            setToken(sessionToken);
+            setSchemaName(stored.schemaName);
+            setRoles(stored.roles           ? JSON.parse(stored.roles)       : []);
+            setPermissions(stored.permissions ? JSON.parse(stored.permissions) : []);
+            setIsEmailVerified(
+              stored.isEmailVerified !== null && stored.isEmailVerified !== undefined
+                ? JSON.parse(stored.isEmailVerified)
+                : true
+            );
+            await loadCachedBusiness(stored.schemaName);
+            await refreshPinStatus();
+            refreshBusiness(stored.schemaName);
+          }
         } else {
           await clearStoredSession();
           clearSessionState();
@@ -240,8 +278,10 @@ export function AuthProvider({ children }) {
   const applySession = async (result) => {
     const verified = result.isEmailVerified ?? true;
 
+    // Tokens go to SecureStore; only non-sensitive fields stay in
+    // AsyncStorage.
+    await storeTokens(result.token, result.refreshToken);
     await AsyncStorage.multiSet([
-      ["token",           result.token],
       ["schemaName",      result.schemaName],
       ["roles",           JSON.stringify(result.roles)],
       ["permissions",     JSON.stringify(result.permissions)],
@@ -315,7 +355,7 @@ export function AuthProvider({ children }) {
     const data = await publicRequest(`
       mutation ResetPassword($email: String!, $pin: String!, $newPassword: String!) {
         resetPassword(email: $email, pin: $pin, newPassword: $newPassword) {
-          token userId name email
+          token refreshToken userId name email
           roles permissions schemaName
         }
       }
@@ -332,6 +372,16 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
+    // Revoke the refresh token server-side so it can't be reused.
+    // Fire-and-forget with a short timeout — never block logout on
+    // network conditions.
+    try {
+      const refreshToken = await getRefreshToken();
+      if (refreshToken) {
+        publicRequest(LOGOUT_MUTATION, { refreshToken }).catch(() => {});
+      }
+    } catch {}
+
     try {
       const pendingCount = await SyncQueue.getCount();
       if (pendingCount > 0) {

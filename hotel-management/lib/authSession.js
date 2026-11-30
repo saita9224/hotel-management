@@ -4,7 +4,15 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
 
-export const AUTH_STORAGE_KEYS = ["token", "schemaName", "roles", "permissions", "isEmailVerified"];
+// Non-sensitive session fields stay in AsyncStorage.
+// Tokens live in SecureStore (Keychain/Keystore).
+export const AUTH_STORAGE_KEYS = ["schemaName", "roles", "permissions", "isEmailVerified"];
+
+// Legacy key from before tokens moved to SecureStore — still removed on clear.
+const LEGACY_TOKEN_KEY = "token";
+
+const ACCESS_TOKEN_KEY = "accessToken";
+const REFRESH_TOKEN_KEY = "refreshToken";
 
 const listeners = new Set();
 
@@ -13,8 +21,29 @@ export function subscribeToAuthFailure(listener) {
   return () => listeners.delete(listener);
 }
 
+export async function storeTokens(accessToken, refreshToken) {
+  await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
+  if (refreshToken) {
+    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken);
+  } else {
+    // No refresh token in the response — drop any stale one so a
+    // previous session's token can't be reused.
+    await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY).catch(() => {});
+  }
+}
+
+export async function getAccessToken() {
+  return SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
+}
+
+export async function getRefreshToken() {
+  return SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+}
+
 export async function clearStoredSession() {
-  await AsyncStorage.multiRemove(AUTH_STORAGE_KEYS);
+  await AsyncStorage.multiRemove([...AUTH_STORAGE_KEYS, LEGACY_TOKEN_KEY]);
+  await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY).catch(() => {});
+  await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY).catch(() => {});
 }
 
 export async function handleAuthFailure() {
