@@ -98,6 +98,7 @@ export default function RootLayout() {
                   <Stack.Screen name="hr" options={{ headerShown: false }} />
                   <Stack.Screen name="recipes" options={{ headerShown: false }} />
                   <Stack.Screen name="menu-modal" options={{ headerShown: false, presentation: 'modal' }} />
+                  <Stack.Screen name="sync-queue" options={{ headerShown: false }} />
                 </Stack>
                 </SafeAreaInsetsContext.Provider>
               </View>

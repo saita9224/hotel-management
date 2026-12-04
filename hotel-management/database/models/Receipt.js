@@ -16,9 +16,12 @@ export class ReceiptModel extends Model {
   @field('balance') balance;
   @field('status') status;
   @field('table_note') tableNote;
+  @date('submitted_at') submittedAt;
+  @field('created_by') createdBy;
   @date('created_at') createdAt;
   @date('updated_at') updatedAt;
   @field('synced') synced;
 
   @children('orders') orders;
+  @children('payments') payments;
 }

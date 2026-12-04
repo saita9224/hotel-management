@@ -239,6 +239,86 @@ export async function getCachedFinanceData(startDate, endDate, asOfDate) {
 }
 
 // ============================================================================
+// 4. OFFLINE CASH POSITION (active POS session)
+// ============================================================================
+
+export async function calculateLocalCashPosition(sessionId = null) {
+  try {
+    // Resolve session: explicit id, else the active local session
+    let session = null;
+    if (sessionId) {
+      const rows = await database.get("pos_sessions").query().fetch();
+      session = rows.find((r) => String(r.id) === String(sessionId)) || null;
+    } else {
+      const rows = await database.get("pos_sessions")
+        .query(Q.where("is_active", true))
+        .fetch();
+      session = rows.find((r) => !r.closedAt) || rows[0] || null;
+    }
+    if (!session) return null;
+
+    const sid = String(session.id);
+    const openingCash = Number(session.openingCash ?? 0);
+
+    // Cash payments on receipts belonging to this session
+    const receipts = await database.get("receipts").query().fetch();
+    const sessionReceipts = receipts.filter((r) => String(r.sessionId) === sid);
+    const receiptIds = new Set(sessionReceipts.map((r) => String(r.id)));
+
+    const payments = await database.get("payments").query().fetch();
+    let cashIn = 0;
+    for (const p of payments) {
+      if (String(p.method).toUpperCase() !== "CASH") continue;
+      if (!receiptIds.has(String(p.receiptId))) continue;
+      cashIn += Number(p.amount ?? 0);
+    }
+
+    // Cash movements tagged to this session
+    let movementsIn = 0;
+    let movementsOut = 0;
+    try {
+      const movements = await database.get("cash_movements").query().fetch();
+      for (const m of movements) {
+        if (String(m.posSessionId) !== sid) continue;
+        const amt = Number(m.amount ?? 0);
+        if (String(m.direction).toUpperCase() === "IN") movementsIn += amt;
+        else movementsOut += amt;
+      }
+    } catch {}
+
+    // Cash expense payments tagged to this session
+    let expenseCashOut = 0;
+    try {
+      const expensePayments = await database.get("expense_payments").query().fetch();
+      for (const ep of expensePayments) {
+        if (String(ep.posSessionId) !== sid) continue;
+        if (String(ep.method || "CASH").toUpperCase() !== "CASH") continue;
+        expenseCashOut += Number(ep.amount ?? 0);
+      }
+    } catch {}
+
+    // Salary payments are not session-tagged locally; skip for session view.
+
+    const expectedCash =
+      openingCash + cashIn + movementsIn - movementsOut - expenseCashOut;
+
+    return {
+      session_id: sid,
+      opening_cash: openingCash,
+      cash_sales: cashIn,
+      cash_movements_in: movementsIn,
+      cash_movements_out: movementsOut,
+      cash_expenses: expenseCashOut,
+      expected_cash: expectedCash,
+      is_offline_estimate: true,
+    };
+  } catch (err) {
+    console.error("Local cash position calculation failed:", err);
+    return null;
+  }
+}
+
+// ============================================================================
 // 3. OFFLINE CALCULATION FROM WATERMELONDB LOCAL DATA (FALLBACK)
 // ============================================================================
 

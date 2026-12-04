@@ -33,6 +33,7 @@ const NAV_GROUPS = [
       { label: "Menu Items", icon: "restaurant-outline", route: "/menu-items" },
       { label: "Recipes", icon: "nutrition-outline", route: "/recipes" },
       { label: "Tables", icon: "grid-outline", soon: true },
+      { label: "Stock Reasons", icon: "pricetags-outline", route: "/inventory/reasons", permission: PERMISSIONS.INVENTORY_STOCK_MANAGE_REASONS },
     ],
   },
   {
@@ -42,14 +43,6 @@ const NAV_GROUPS = [
     items: [
       { label: "HR", icon: "people-circle-outline", route: "/hr" },
       { label: "Sync & Storage", icon: "cloud-upload-outline", soon: true },
-    ],
-  },
-  {
-    id: "inventory",
-    label: "Inventory",
-    icon: "cube-outline",
-    items: [
-      { label: "Stock Movement Reasons", icon: "pricetags-outline", route: "/inventory/reasons", permission: PERMISSIONS.INVENTORY_STOCK_MANAGE_REASONS },
     ],
   },
   {
@@ -74,7 +67,6 @@ export default function MenuModal() {
   const [expanded, setExpanded] = useState({
     business: true,
     operations: true,
-    inventory: true,
     account: true,
   });
 

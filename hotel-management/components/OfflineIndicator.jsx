@@ -12,10 +12,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { useOffline } from "../context/OfflineContext";
 import { useTheme } from "../hooks/useTheme";
 import { SemanticColors } from "../theme/tokens";
+import { useRouter } from "expo-router";
 
 export default function OfflineIndicator({ position = "top" }) {
   const { isOnline, pendingCount, failedCount, isSyncing, syncNow } = useOffline();
   const { colors } = useTheme();
+  const router = useRouter();
 
   // Determine state
   let bg, fg, icon, label, tappable = false;
@@ -54,6 +56,14 @@ export default function OfflineIndicator({ position = "top" }) {
 
   const containerStyle = position === "top" ? styles.top : styles.bottom;
 
+  const handlePress = () => {
+    if (failedCount > 0) {
+      router.push("/sync-queue");
+    } else {
+      syncNow();
+    }
+  };
+
   const inner = (
     <View style={styles.content}>
       {isSyncing ? (
@@ -63,7 +73,9 @@ export default function OfflineIndicator({ position = "top" }) {
       )}
       <Text style={[styles.text, { color: fg }]}>{label}</Text>
       {tappable && isOnline && !isSyncing ? (
-        <Text style={[styles.retry, { color: fg }]}> · Retry</Text>
+        <Text style={[styles.retry, { color: fg }]}>
+          {failedCount > 0 ? " · Review" : " · Retry"}
+        </Text>
       ) : null}
     </View>
   );
@@ -71,7 +83,7 @@ export default function OfflineIndicator({ position = "top" }) {
   return (
     <View style={[containerStyle, { backgroundColor: bg }]}>
       {tappable ? (
-        <TouchableOpacity onPress={syncNow} activeOpacity={0.7}>
+        <TouchableOpacity onPress={handlePress} activeOpacity={0.7}>
           {inner}
         </TouchableOpacity>
       ) : (

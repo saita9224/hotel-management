@@ -17,4 +17,6 @@ export class OrderItemModel extends Model {
   @field('line_total') lineTotal;
   @field('price_overridden') priceOverridden;
   @field('price_override_reason') priceOverrideReason;
+  @field('menu_item_id') menuItemId;
+  @field('synced') synced;
 }

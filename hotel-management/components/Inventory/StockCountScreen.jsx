@@ -17,7 +17,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useInventory } from "../../context/InventoryContext";
 import { useTheme } from "../../hooks/useTheme";
 import SearchBar from "../common/SearchBar";
-import FilterChips from "../common/FilterChips";
 import EmptyState from "../common/EmptyState";
 
 const formatQty = (v) => Number(v || 0).toLocaleString("en-KE", {
@@ -56,8 +55,6 @@ function CountEntryPhase({ products, onSubmit, colors }) {
   const [counts,     setCounts]     = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [filter,     setFilter]     = useState("");
-  const [category,   setCategory]   = useState(null);
-  const [countedOnly, setCountedOnly] = useState(null); // null | "counted" | "uncounted"
 
   const updateCount = (id, value) =>
     setCounts((prev) => ({ ...prev, [id]: value }));
@@ -67,29 +64,14 @@ function CountEntryPhase({ products, onSubmit, colors }) {
     [products]
   );
 
-  const categories = useMemo(() => {
-    const names = [...new Set(
-      stockedProducts.map((p) => p.category?.name).filter(Boolean)
-    )];
-    return names.map((n) => ({ key: n, label: n }));
-  }, [stockedProducts]);
-
   const filtered = useMemo(() => {
     let list = stockedProducts;
     if (filter.trim()) {
       const q = filter.toLowerCase();
       list = list.filter((p) => p.name.toLowerCase().includes(q));
     }
-    if (category) {
-      list = list.filter((p) => p.category?.name === category);
-    }
-    if (countedOnly === "counted") {
-      list = list.filter((p) => counts[p.id] !== undefined && counts[p.id] !== "");
-    } else if (countedOnly === "uncounted") {
-      list = list.filter((p) => counts[p.id] === undefined || counts[p.id] === "");
-    }
     return list;
-  }, [stockedProducts, filter, category, countedOnly, counts]);
+  }, [stockedProducts, filter]);
 
   const filledCount = Object.values(counts).filter(
     (v) => v !== "" && v !== undefined
@@ -194,14 +176,7 @@ function CountEntryPhase({ products, onSubmit, colors }) {
     <View style={{ flex: 1 }}>
       {/* Header */}
       <View style={styles.phaseHeader}>
-        <View style={[styles.stepBadge, { backgroundColor: colors.accent }]}>
-          <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12 }}>STEP 1</Text>
-        </View>
         <Text style={[styles.phaseTitle, { color: colors.text }]}>Physical Count</Text>
-        <Text style={{ color: colors.tabBarInactive, fontSize: 13, marginTop: 4 }}>
-          Enter the actual quantity you can physically see for each item.
-          {"Leave blank if you haven't counted it yet."}
-        </Text>
 
         <View style={styles.progressRow}>
           <Text style={{ color: colors.tabBarInactive, fontSize: 12 }}>
@@ -226,25 +201,7 @@ function CountEntryPhase({ products, onSubmit, colors }) {
         value={filter}
         onChangeText={setFilter}
         placeholder="Search items..."
-        style={{ marginBottom: 8 }}
-      />
-
-      {/* Category + counted filters */}
-      {categories.length > 0 && (
-        <FilterChips
-          options={categories}
-          selected={category}
-          onSelect={setCategory}
-        />
-      )}
-      <FilterChips
-        options={[
-          { key: "counted",   label: "Counted" },
-          { key: "uncounted", label: "Uncounted" },
-        ]}
-        selected={countedOnly}
-        onSelect={setCountedOnly}
-        allLabel="All items"
+        style={{ marginBottom: 8, marginHorizontal: 12 }}
       />
 
       {/* List */}
@@ -257,13 +214,7 @@ function CountEntryPhase({ products, onSubmit, colors }) {
           <EmptyState
             icon="search-outline"
             title="No items found"
-            description={
-              countedOnly === "counted"
-                ? "No items have been counted yet."
-                : countedOnly === "uncounted"
-                ? "All items have been counted."
-                : "Try a different search or filter."
-            }
+            description="Try a different search."
           />
         }
       />
@@ -606,9 +557,9 @@ export default function StockCountScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 16 },
+  container: { flex: 1 },
 
-  phaseHeader: { paddingTop: 4, paddingBottom: 12 },
+  phaseHeader: { paddingTop: 0, paddingBottom: 8 },
   stepBadge:   { alignSelf: "flex-start", paddingVertical: 4, paddingHorizontal: 10, borderRadius: 20, marginBottom: 8 },
   phaseTitle:  { fontSize: 20, fontWeight: "700" },
 
@@ -633,6 +584,6 @@ const styles = StyleSheet.create({
   sectionLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 1, marginBottom: 8 },
   rowBetween:   { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
 
-  submitBtn: { position: "absolute", bottom: 16, left: 16, right: 16, padding: 14, borderRadius: 12, alignItems: "center" },
+  submitBtn: { position: "absolute", bottom: 16, left: 0, right: 0, padding: 14, borderRadius: 12, alignItems: "center" },
   btnInner:  { flexDirection: "row", alignItems: "center" },
 });

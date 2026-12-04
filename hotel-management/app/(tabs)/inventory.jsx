@@ -283,7 +283,7 @@ export default function InventoryScreen() {
               value={searchQuery}
               onChangeText={setSearchQuery}
               placeholder="Search products..."
-              style={{ marginBottom: 8 }}
+              style={{ marginBottom: 8, marginHorizontal: 12 }}
             />
             <FilterChips
               options={categories

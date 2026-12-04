@@ -70,6 +70,9 @@ export const SalaryRecordRepository = {
         if (updates.allowances !== undefined) record.allowances = updates.allowances;
         if (updates.deductions !== undefined) record.deductions = updates.deductions;
         if (updates.net_salary !== undefined) record.netSalary = updates.net_salary;
+        if (updates.net_amount !== undefined) record.netAmount = updates.net_amount;
+        if (updates.total_paid !== undefined) record.totalPaid = updates.total_paid;
+        if (updates.balance !== undefined) record.balance = updates.balance;
         if (updates.status !== undefined) record.status = updates.status;
         record.updatedAt = Date.now();
         record.synced = false;

@@ -20,7 +20,7 @@ import {
   setMenuItemIngredientsService,
 } from "../services/menuService";
 import { useOffline } from "./OfflineContext";
-import { enqueueMutation } from "../database/syncQueue";
+import { MenuRepository } from "../database/repositories/menuRepository";
 
 const MenuContext = createContext();
 export const useMenu = () => useContext(MenuContext);
@@ -33,7 +33,7 @@ const DEFAULT_MENU_CATEGORIES = [
 ];
 
 export const MenuProvider = ({ children }) => {
-  const { isOnline, refreshQueueCount } = useOffline();
+  const { isOnline } = useOffline();
   const [menuItems, setMenuItems]         = useState([]);
   const [unpricedItems, setUnpricedItems] = useState([]);
   const [menuCategories, setMenuCategories] = useState(DEFAULT_MENU_CATEGORIES);
@@ -51,27 +51,65 @@ export const MenuProvider = ({ children }) => {
       .slice(0, 12);
   }, [menuItems]);
 
+  const loadLocalMenu = async () => {
+    const local = await MenuRepository.getAll();
+    return await Promise.all(
+      local.map(async (m) => ({
+        ...m,
+        ingredients: await MenuRepository.getIngredients(m.id),
+      }))
+    );
+  };
+
+  const cacheMenuItems = async (items) => {
+    for (const item of items || []) {
+      try {
+        await MenuRepository.upsert({ ...item, synced: true });
+        if (Array.isArray(item.ingredients)) {
+          await MenuRepository.replaceIngredients(item.id, item.ingredients);
+        }
+      } catch (e) {
+        console.warn("Failed to cache menu item:", item?.id, e);
+      }
+    }
+  };
+
   const refreshMenu = async () => {
     try {
       setLoading(true);
+      if (!isOnline) {
+        setMenuItems(await loadLocalMenu());
+        return;
+      }
       const [items, unpriced, categories] = await Promise.all([
         fetchAllMenuItems(),
         fetchUnpricedInventoryItems(),
         fetchMenuCategories(),
       ]);
+      const safeItems = Array.isArray(items) ? items : [];
+      await cacheMenuItems(safeItems);
       // Defensive: guarantee arrays even if the service returns null/undefined
-      setMenuItems(Array.isArray(items) ? items : []);
+      setMenuItems(safeItems);
       setUnpricedItems(Array.isArray(unpriced) ? unpriced : []);
       setMenuCategories(Array.isArray(categories) && categories.length ? categories : DEFAULT_MENU_CATEGORIES);
     } catch (err) {
-      // Keep existing state on error rather than blowing up the UI
+      // Network failure — fall back to the local WatermelonDB cache
+      try {
+        setMenuItems(await loadLocalMenu());
+      } catch (e) {
+        // Keep existing state on error rather than blowing up the UI
+      }
     } finally {
       setLoading(false);
     }
   };
 
   const createMenuItem = async (input) => {
+    if (!isOnline) {
+      throw new Error("Menu changes require an internet connection. Reconnect and try again.");
+    }
     const item = await createMenuItemService(input);
+    await MenuRepository.upsert({ ...item, synced: true }).catch(() => {});
     setMenuItems((prev) => [...prev, item]);
     await refreshMenu();
     if (input.product_id) {
@@ -83,7 +121,11 @@ export const MenuProvider = ({ children }) => {
   };
 
   const updateMenuItem = async (input) => {
+    if (!isOnline) {
+      throw new Error("Menu changes require an internet connection. Reconnect and try again.");
+    }
     const updated = await updateMenuItemService(input);
+    await MenuRepository.upsert({ ...updated, synced: true }).catch(() => {});
     setMenuItems((prev) =>
       prev.map((m) => (m.id === updated.id ? updated : m))
     );
@@ -97,29 +139,38 @@ export const MenuProvider = ({ children }) => {
   };
 
   const deleteMenuItem = async (itemId) => {
+    if (!isOnline) {
+      throw new Error("Menu changes require an internet connection. Reconnect and try again.");
+    }
     await deleteMenuItemService(itemId);
+    await MenuRepository.delete(String(itemId)).catch(() => {});
     setMenuItems((prev) => prev.filter((m) => m.id !== String(itemId)));
     await refreshMenu();
   };
 
   const getMenuItemRecipe = async (itemId) => {
-    return await fetchMenuItemRecipe(itemId);
+    if (!isOnline) {
+      const ings = await MenuRepository.getIngredients(itemId);
+      return ings.map((i) => ({
+        id: i.id,
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        quantity: i.quantity,
+      }));
+    }
+    const recipe = await fetchMenuItemRecipe(itemId);
+    await MenuRepository.replaceIngredients(itemId, recipe).catch(() => {});
+    return recipe;
   };
 
   const setMenuItemIngredients = async ({ item_id, ingredients }) => {
     if (!isOnline) {
-      await enqueueMutation("SET_MENU_ITEM_INGREDIENTS", {
-        item_id: String(item_id),
-        ingredients: (ingredients ?? []).map((ing) => ({
-          product_id: String(ing.product_id),
-          quantity:  Number(ing.quantity),
-        })),
-      });
-      await refreshQueueCount();
-      return [];
+      throw new Error("Recipe changes require an internet connection. Reconnect and try again.");
     }
 
     const result = await setMenuItemIngredientsService({ item_id, ingredients });
+    await MenuRepository.replaceIngredients(item_id, result).catch(() => {});
     await refreshMenu();
     return result;
   };

@@ -13,6 +13,7 @@ import { useMenu } from "./MenuContext";
 import { useOffline } from "./OfflineContext";
 import { enqueueMutation } from "../database/syncQueue";
 import { ProductRepository } from "../database/repositories/productRepository";
+import { CategoryRepository } from "../database/repositories/categoryRepository";
 
 import {
   fetchProducts,
@@ -238,6 +239,11 @@ export const InventoryProvider = ({ children }) => {
       const item = await enqueueMutation("CREATE_CATEGORY", { name });
       await refreshQueueCount();
       const mockCategory = { id: item.clientId, name: name.trim() };
+      await CategoryRepository.create({
+        id: item.clientId,
+        name: name.trim(),
+        synced: false,
+      }).catch((e) => console.warn("Failed to persist offline category:", e));
       setServerCategories((prev) => [...prev, mockCategory].sort((a, b) => a.name.localeCompare(b.name)));
       return mockCategory;
     };

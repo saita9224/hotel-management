@@ -14,6 +14,8 @@ import { enqueueMutation } from "../database/syncQueue";
 import { EmployeeRepository } from "../database/repositories/employeeRepository";
 import { AttendanceRepository } from "../database/repositories/attendanceRepository";
 import { LeaveRequestRepository } from "../database/repositories/leaveRequestRepository";
+import { SalaryPaymentRepository } from "../database/repositories/salaryPaymentRepository";
+import { SalaryRecordRepository } from "../database/repositories/salaryRecordRepository";
 
 import {
   fetchEmployeesService,
@@ -561,12 +563,57 @@ export const HRProvider = ({ children }) => {
     }
   };
 
-  const addSalaryPayment = async (input) => {
+  const addSalaryPayment = async (input, forceOffline = false) => {
+    if (forceOffline || !isOnline) {
+      const { clientId } = await enqueueMutation("RECORD_SALARY_PAYMENT", {
+        salary_record_id: String(input.salary_record_id),
+        amount: Number(input.amount),
+        payment_method: input.payment_method,
+        reference: input.reference ?? null,
+        notes: input.notes ?? null,
+      });
+      await refreshQueueCount();
+      await SalaryPaymentRepository.create({
+        id: clientId,
+        salary_record_id: String(input.salary_record_id),
+        amount: Number(input.amount),
+        payment_method: input.payment_method,
+        reference: input.reference ?? null,
+        notes: input.notes ?? null,
+        paid_at: new Date().toISOString(),
+        synced: false,
+      }).catch((e) => console.warn("Failed to persist offline salary payment:", e));
+      // Update local salary record aggregates
+      const record = await SalaryRecordRepository.findById(String(input.salary_record_id)).catch(() => null);
+      if (record) {
+        const payments = await SalaryPaymentRepository.findByRecord(String(input.salary_record_id));
+        const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
+        const net = Number(record.net_amount ?? record.net_salary ?? 0);
+        await SalaryRecordRepository.update(String(input.salary_record_id), {
+          total_paid: totalPaid,
+          balance: Math.max(net - totalPaid, 0),
+        }).catch((e) => console.warn("Failed to update local salary record:", e));
+      }
+      setSalaryPayments((prev) => [
+        ...prev,
+        {
+          id: clientId,
+          salary_record_id: String(input.salary_record_id),
+          amount: Number(input.amount),
+          payment_method: input.payment_method,
+          reference: input.reference ?? null,
+          notes: input.notes ?? null,
+          paid_at: new Date().toISOString(),
+        },
+      ]);
+      return { id: clientId, amount: Number(input.amount), payment_method: input.payment_method };
+    }
     try {
       const result = await addSalaryPaymentService(input);
       await loadSalaryRecords();
       return result;
     } catch (err) {
+      if (isNetworkError(err)) return addSalaryPayment(input, true);
       console.error("Add Salary Payment Error:", err);
       throw err;
     }

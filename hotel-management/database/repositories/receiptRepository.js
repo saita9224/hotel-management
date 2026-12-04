@@ -42,7 +42,13 @@ export const ReceiptRepository = {
         record.balance = receiptData.balance || 0;
         record.status = receiptData.status || 'OPEN';
         record.tableNote = receiptData.table_note || '';
-        record.createdAt = Date.now();
+        record.submittedAt = receiptData.submitted_at
+          ? new Date(receiptData.submitted_at).getTime()
+          : null;
+        record.createdBy = receiptData.created_by || receiptData.createdBy || null;
+        record.createdAt = receiptData.created_at
+          ? new Date(receiptData.created_at).getTime()
+          : Date.now();
         record.updatedAt = Date.now();
         record.synced = Boolean(receiptData.synced ?? false);
       });
@@ -59,6 +65,13 @@ export const ReceiptRepository = {
         if (updates.total !== undefined) record.total = updates.total;
         if (updates.balance !== undefined) record.balance = updates.balance;
         if (updates.table_note !== undefined) record.tableNote = updates.table_note;
+        if (updates.submitted_at !== undefined || updates.submittedAt !== undefined) {
+          const v = updates.submitted_at ?? updates.submittedAt;
+          record.submittedAt = v ? new Date(v).getTime() : null;
+        }
+        if (updates.created_by !== undefined || updates.createdBy !== undefined) {
+          record.createdBy = updates.created_by ?? updates.createdBy ?? null;
+        }
         record.updatedAt = Date.now();
         record.synced = updates.synced !== undefined ? Boolean(updates.synced) : false;
       });

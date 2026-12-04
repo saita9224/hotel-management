@@ -2,7 +2,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 5, // bumped to add stock_movement_reasons table
+  version: 7, // v7: sync contract tables (categories, menu_categories, credit_accounts, cash_movements, expense_payments, stock_movements, salary_payments) + queue attempts + HR/POS column alignment
 
   tables: [
     tableSchema({
@@ -30,6 +30,8 @@ export default appSchema({
         { name: 'balance', type: 'number' },
         { name: 'status', type: 'string' }, // OPEN, PENDING, PAID, CREDIT
         { name: 'table_note', type: 'string', isOptional: true },
+        { name: 'submitted_at', type: 'number', isOptional: true },
+        { name: 'created_by', type: 'string', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
         { name: 'synced', type: 'boolean' },
@@ -58,6 +60,8 @@ export default appSchema({
         { name: 'line_total', type: 'number' },
         { name: 'price_overridden', type: 'boolean' },
         { name: 'price_override_reason', type: 'string', isOptional: true },
+        { name: 'menu_item_id', type: 'string', isOptional: true },
+        { name: 'synced', type: 'boolean', isOptional: true },
       ],
     }),
     tableSchema({
@@ -96,6 +100,7 @@ export default appSchema({
         { name: 'payload', type: 'string' }, // JSON string
         { name: 'status', type: 'string', isIndexed: true }, // PENDING, SYNCING, FAILED
         { name: 'created_at', type: 'number' },
+        { name: 'attempts', type: 'number' },
         { name: 'error', type: 'string', isOptional: true },
       ],
     }),
@@ -107,6 +112,13 @@ export default appSchema({
         { name: 'date', type: 'string' }, // ISO date string
         { name: 'check_in_time', type: 'string', isOptional: true },
         { name: 'check_out_time', type: 'string', isOptional: true },
+        { name: 'checkin_client_id', type: 'string', isOptional: true },
+        { name: 'checkout_client_id', type: 'string', isOptional: true },
+        { name: 'time_in', type: 'string', isOptional: true },
+        { name: 'time_out', type: 'string', isOptional: true },
+        { name: 'source', type: 'string', isOptional: true },
+        { name: 'notes', type: 'string', isOptional: true },
+        { name: 'recorded_by_id', type: 'string', isOptional: true },
         { name: 'status', type: 'string' }, // PRESENT, ABSENT, LATE, etc.
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
@@ -122,6 +134,9 @@ export default appSchema({
         { name: 'start_date', type: 'string' },
         { name: 'end_date', type: 'string' },
         { name: 'reason', type: 'string', isOptional: true },
+        { name: 'reviewed_by_id', type: 'string', isOptional: true },
+        { name: 'reviewed_at', type: 'number', isOptional: true },
+        { name: 'review_notes', type: 'string', isOptional: true },
         { name: 'status', type: 'string' }, // PENDING, APPROVED, REJECTED
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
@@ -178,10 +193,165 @@ export default appSchema({
         { name: 'allowances',    type: 'number' },
         { name: 'deductions',    type: 'number' },
         { name: 'net_salary',    type: 'number' },
+        { name: 'period_year',   type: 'number', isOptional: true },
+        { name: 'period_month',  type: 'number', isOptional: true },
+        { name: 'base_monthly',  type: 'number', isOptional: true },
+        { name: 'working_days',  type: 'number', isOptional: true },
+        { name: 'days_present',  type: 'number', isOptional: true },
+        { name: 'days_on_leave', type: 'number', isOptional: true },
+        { name: 'gross_amount',  type: 'number', isOptional: true },
+        { name: 'net_amount',    type: 'number', isOptional: true },
+        { name: 'total_paid',    type: 'number', isOptional: true },
+        { name: 'balance',       type: 'number', isOptional: true },
+        { name: 'approved_by_id', type: 'string', isOptional: true },
+        { name: 'approved_at',   type: 'number', isOptional: true },
         { name: 'status',        type: 'string' }, // DRAFT, APPROVED, PAID
         { name: 'created_at',    type: 'number' }, // Unix timestamp (ms)
         { name: 'updated_at',    type: 'number' }, // Unix timestamp (ms)
         { name: 'synced',        type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'pos_sessions',
+      columns: [
+        { name: 'employee_id',   type: 'string', isOptional: true },
+        { name: 'employee_name', type: 'string', isOptional: true },
+        { name: 'opened_at',     type: 'number' },
+        { name: 'closed_at',     type: 'number', isOptional: true },
+        { name: 'opening_cash',  type: 'number' },
+        { name: 'closing_cash',  type: 'number', isOptional: true },
+        { name: 'is_active',     type: 'boolean', isIndexed: true },
+        { name: 'synced',        type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'payments',
+      columns: [
+        { name: 'receipt_id',  type: 'string', isIndexed: true },
+        { name: 'method',      type: 'string' },
+        { name: 'amount',      type: 'number' },
+        { name: 'received_by', type: 'string', isOptional: true },
+        { name: 'created_at',  type: 'number' },
+        { name: 'synced',      type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'menu_items',
+      columns: [
+        { name: 'name',           type: 'string' },
+        { name: 'emoji',          type: 'string', isOptional: true },
+        { name: 'price',          type: 'number' },
+        { name: 'is_available',   type: 'boolean' },
+        { name: 'is_pinned',      type: 'boolean' },
+        { name: 'category',       type: 'string' },
+        { name: 'has_inventory',  type: 'boolean' },
+        { name: 'product_id',     type: 'string', isOptional: true },
+        { name: 'is_recipe',      type: 'boolean' },
+        { name: 'recipe_cost',    type: 'number', isOptional: true },
+        { name: 'order_count',    type: 'number' },
+        { name: 'created_at',     type: 'number' },
+        { name: 'updated_at',     type: 'number' },
+        { name: 'synced',         type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'menu_item_ingredients',
+      columns: [
+        { name: 'item_id',      type: 'string', isIndexed: true },
+        { name: 'product_id',   type: 'string' },
+        { name: 'product_name', type: 'string' },
+        { name: 'unit',         type: 'string', isOptional: true },
+        { name: 'quantity',     type: 'number' },
+      ],
+    }),
+    tableSchema({
+      name: 'categories',
+      columns: [
+        { name: 'name',       type: 'string' },
+        { name: 'updated_at', type: 'number' },
+        { name: 'synced',     type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'menu_categories',
+      columns: [
+        { name: 'key',        type: 'string', isIndexed: true },
+        { name: 'label',      type: 'string' },
+        { name: 'created_at', type: 'number' },
+        { name: 'updated_at', type: 'number' },
+        { name: 'synced',     type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'credit_accounts',
+      columns: [
+        { name: 'receipt_id',      type: 'string', isIndexed: true },
+        { name: 'customer_name',   type: 'string' },
+        { name: 'customer_phone',  type: 'string', isOptional: true },
+        { name: 'credit_amount',   type: 'number' },
+        { name: 'due_date',        type: 'string', isOptional: true },
+        { name: 'is_settled',     type: 'boolean', isIndexed: true },
+        { name: 'settled_at',      type: 'number', isOptional: true },
+        { name: 'created_at',      type: 'number' },
+        { name: 'updated_at',      type: 'number' },
+        { name: 'synced',          type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'cash_movements',
+      columns: [
+        { name: 'pos_session_id',      type: 'string', isOptional: true, isIndexed: true },
+        { name: 'recorded_by_id',      type: 'string', isOptional: true },
+        { name: 'direction',           type: 'string' }, // IN, OUT
+        { name: 'category',            type: 'string' },
+        { name: 'amount',              type: 'number' },
+        { name: 'method',              type: 'string', isOptional: true },
+        { name: 'reference',           type: 'string', isOptional: true },
+        { name: 'notes',               type: 'string', isOptional: true },
+        { name: 'receipt_id',          type: 'string', isOptional: true },
+        { name: 'expense_payment_id',  type: 'string', isOptional: true },
+        { name: 'salary_payment_id',   type: 'string', isOptional: true },
+        { name: 'occurred_at',         type: 'number', isOptional: true },
+        { name: 'created_at',          type: 'number' },
+        { name: 'synced',              type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'expense_payments',
+      columns: [
+        { name: 'expense_id',    type: 'string', isIndexed: true },
+        { name: 'amount',        type: 'number' },
+        { name: 'method',        type: 'string', isOptional: true },
+        { name: 'reference',     type: 'string', isOptional: true },
+        { name: 'paid_by_id',    type: 'string', isOptional: true },
+        { name: 'pos_session_id', type: 'string', isOptional: true },
+        { name: 'paid_at',       type: 'number', isOptional: true },
+        { name: 'synced',        type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'stock_movements',
+      columns: [
+        { name: 'product_id',    type: 'string', isIndexed: true },
+        { name: 'quantity',      type: 'number' },
+        { name: 'movement_type', type: 'string' }, // IN, OUT
+        { name: 'reason',        type: 'string', isOptional: true },
+        { name: 'notes',         type: 'string', isOptional: true },
+        { name: 'created_at',    type: 'number' },
+        { name: 'synced',        type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'salary_payments',
+      columns: [
+        { name: 'salary_record_id', type: 'string', isIndexed: true },
+        { name: 'amount',           type: 'number' },
+        { name: 'payment_method',   type: 'string', isOptional: true },
+        { name: 'reference',        type: 'string', isOptional: true },
+        { name: 'notes',            type: 'string', isOptional: true },
+        { name: 'paid_by_id',       type: 'string', isOptional: true },
+        { name: 'paid_at',          type: 'number', isOptional: true },
+        { name: 'synced',           type: 'boolean' },
       ],
     }),
     tableSchema({

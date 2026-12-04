@@ -13,6 +13,7 @@ import { useOffline } from "./OfflineContext";
 import { enqueueMutation } from "../database/syncQueue";
 import { ExpenseRepository } from "../database/repositories/expenseRepository";
 import { ProductRepository } from "../database/repositories/productRepository";
+import { ExpensePaymentRepository } from "../database/repositories/expensePaymentRepository";
 
 import {
   fetchAllExpenses,
@@ -246,9 +247,18 @@ export const ExpensesProvider = ({ children }) => {
 
   const payBalance = async (expenseId, amount, forceOffline = false) => {
     if (forceOffline || !isOnline) {
-      await enqueueMutation("PAY_BALANCE", { expenseId, amount });
+      const { clientId } = await enqueueMutation("PAY_BALANCE", { expenseId, amount });
       await refreshQueueCount();
-      
+
+      // Record a local expense_payments row so pull-applied aggregates stay consistent
+      await ExpensePaymentRepository.create({
+        id: clientId,
+        expense_id: String(expenseId),
+        amount: Number(amount),
+        paid_at: new Date().toISOString(),
+        synced: false,
+      }).catch((e) => console.warn("Failed to persist offline expense payment:", e));
+
       // Update local database
       await ExpenseRepository.updatePayment(expenseId, Number(amount));
       

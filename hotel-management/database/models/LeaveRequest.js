@@ -11,6 +11,9 @@ export class LeaveRequestModel extends Model {
   @field('start_date') startDate;
   @field('end_date') endDate;
   @field('reason') reason;
+  @field('reviewed_by_id') reviewedById;
+  @date('reviewed_at') reviewedAt;
+  @field('review_notes') reviewNotes;
   @field('status') status; // PENDING, APPROVED, REJECTED
   @date('created_at') createdAt;
   @date('updated_at') updatedAt;

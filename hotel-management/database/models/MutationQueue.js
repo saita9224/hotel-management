@@ -8,7 +8,8 @@ export class MutationQueueModel extends Model {
   @field('client_id') clientId;
   @field('mutation_type') mutationType;
   @field('payload') payload; // JSON string
-  @field('status') status; // PENDING, SYNCING, FAILED
+  @field('status') status; // PENDING, SYNCING, FAILED, UNSUPPORTED
   @date('created_at') createdAt;
+  @field('attempts') attempts;
   @field('error') error;
 }

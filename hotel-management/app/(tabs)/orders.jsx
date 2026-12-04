@@ -178,13 +178,10 @@ function DraftReceiptActions({ visible, receipt, deleting, onClose, onDelete, co
 
 function WaiterView({
   colors,
-  session,
   onEditReceipt,
   onViewReceipt,
   onDeleteDraftPress,
   onNewOrder,
-  onOpenSession,
-  onCloseSession,
 }) {
   const { receipts, loading, getSummary } = usePOS();
   const { totalSales, pendingCount, todayCount } = getSummary();
@@ -211,12 +208,6 @@ function WaiterView({
 
   return (
     <>
-      <SessionStatusCard
-        session={session}
-        onOpenSession={onOpenSession}
-        onCloseSession={onCloseSession}
-      />
-
       <View style={[styles.summaryContainer, { paddingHorizontal: 20 }]}>
         <TouchableOpacity
           style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -306,7 +297,7 @@ function WaiterView({
 
 // ── CASHIER VIEW ──────────────────────────────────────────
 
-function CashierView({ colors, onOpenReceipt }) {
+function CashierView({ colors, session, onOpenReceipt, onOpenSession, onCloseSession }) {
   const {
     cashierQueue,
     openReceipts,
@@ -333,6 +324,12 @@ function CashierView({ colors, onOpenReceipt }) {
 
   return (
     <>
+      <SessionStatusCard
+        session={session}
+        onOpenSession={onOpenSession}
+        onCloseSession={onCloseSession}
+      />
+
       <View style={[styles.summaryContainer, { paddingHorizontal: 20 }]}>
         <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Ionicons name="time-outline" size={22} color="#FF9F0A" />
@@ -647,18 +644,18 @@ export default function OrdersScreen() {
         {activeView === "waiter" ? (
           <WaiterView
             colors={colors}
-            session={session}
             onEditReceipt={handleEditReceipt}
             onViewReceipt={handleViewReceipt}
             onDeleteDraftPress={handleDeleteDraftPress}
             onNewOrder={() => openPOS(null)}
-            onOpenSession={() => setShowOpenSession(true)}
-            onCloseSession={() => setShowCloseSession(true)}
           />
         ) : (
           <CashierView
             colors={colors}
+            session={session}
             onOpenReceipt={handleCashierOpenReceipt}
+            onOpenSession={() => setShowOpenSession(true)}
+            onCloseSession={() => setShowCloseSession(true)}
           />
         )}
 
