@@ -1,6 +1,6 @@
 // components/Inventory/StockCountScreen.jsx
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -11,12 +11,15 @@ import {
   Alert,
   ActivityIndicator,
   ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useInventory } from "../../context/InventoryContext";
 import { useTheme } from "../../hooks/useTheme";
 import SearchBar from "../common/SearchBar";
+import SearchSuggestions from "../common/SearchSuggestions";
 import EmptyState from "../common/EmptyState";
 
 const formatQty = (v) => Number(v || 0).toLocaleString("en-KE", {
@@ -55,6 +58,18 @@ function CountEntryPhase({ products, onSubmit, colors }) {
   const [counts,     setCounts]     = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [filter,     setFilter]     = useState("");
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
+  const listRef = useRef(null);
+
+  const scrollToProduct = (productId) => {
+    const index = filtered.findIndex((p) => p.id === productId);
+    if (index < 0 || !listRef.current) return;
+    listRef.current.scrollToIndex({
+      index,
+      animated: true,
+      viewPosition: 0.5,
+    });
+  };
 
   const updateCount = (id, value) =>
     setCounts((prev) => ({ ...prev, [id]: value }));
@@ -71,6 +86,30 @@ function CountEntryPhase({ products, onSubmit, colors }) {
       list = list.filter((p) => p.name.toLowerCase().includes(q));
     }
     return list;
+  }, [stockedProducts, filter]);
+
+  const searchSuggestions = useMemo(() => {
+    const query = filter.trim().toLowerCase();
+    if (query.length < 2) return [];
+
+    const rank = (name) => {
+      if (name === query) return 0;
+      if (name.startsWith(query)) return 1;
+      return 2;
+    };
+
+    return stockedProducts
+      .map((product) => ({ product, name: String(product.name || "").toLowerCase() }))
+      .filter(({ name }) => name.includes(query))
+      .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
+      .slice(0, 6)
+      .map(({ product }) => ({
+        id: product.id,
+        title: product.name,
+        subtitle: `${product.category?.name || "Uncategorized"} • ${formatQty(product.current_stock)} ${product.unit}`,
+        icon: "cube-outline",
+        product,
+      }));
   }, [stockedProducts, filter]);
 
   const filledCount = Object.values(counts).filter(
@@ -163,6 +202,7 @@ function CountEntryPhase({ products, onSubmit, colors }) {
             placeholderTextColor={colors.tabBarInactive}
             value={value}
             onChangeText={(v) => updateCount(product.id, v)}
+            onFocus={() => scrollToProduct(product.id)}
           />
           <Text style={{ color: colors.tabBarInactive, fontSize: 11, marginTop: 2 }}>
             {product.unit}
@@ -173,7 +213,11 @@ function CountEntryPhase({ products, onSubmit, colors }) {
   };
 
   return (
-    <View style={{ flex: 1 }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={0}
+    >
       {/* Header */}
       <View style={styles.phaseHeader}>
         <Text style={[styles.phaseTitle, { color: colors.text }]}>Physical Count</Text>
@@ -199,17 +243,40 @@ function CountEntryPhase({ products, onSubmit, colors }) {
       {/* Search */}
       <SearchBar
         value={filter}
-        onChangeText={setFilter}
+        onChangeText={(value) => {
+          setFilter(value);
+          setSuggestionsDismissed(false);
+        }}
         placeholder="Search items..."
+        style={{ marginBottom: 8, marginHorizontal: 12 }}
+      />
+      <SearchSuggestions
+        visible={!suggestionsDismissed}
+        suggestions={searchSuggestions}
+        onSelect={(suggestion) => {
+          setFilter(suggestion.title);
+          setSuggestionsDismissed(true);
+        }}
         style={{ marginBottom: 8, marginHorizontal: 12 }}
       />
 
       {/* List */}
       <FlatList
+        ref={listRef}
         data={filtered}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
+        onScrollToIndexFailed={(info) => {
+          // Rows are variable-height, so scrollToIndex can miss before layout.
+          // Nudge to a rough offset and let the user fine-scroll.
+          listRef.current?.scrollToOffset({
+            offset: info.averageItemLength * info.index,
+            animated: true,
+          });
+        }}
         contentContainerStyle={{ paddingBottom: 120, paddingTop: 4 }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="none"
         ListEmptyComponent={
           <EmptyState
             icon="search-outline"
@@ -237,7 +304,7 @@ function CountEntryPhase({ products, onSubmit, colors }) {
           )
         }
       </TouchableOpacity>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
