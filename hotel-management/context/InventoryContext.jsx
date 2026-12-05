@@ -174,10 +174,38 @@ export const InventoryProvider = ({ children }) => {
 
   const loadCategories = async () => {
     try {
-      const data = await fetchCategories();
-      setServerCategories(data);
+      let serverData = [];
+      if (isOnline) {
+        try {
+          serverData = await fetchCategories();
+          // Persist server categories locally so they survive offline
+          for (const c of serverData) {
+            const existing = await CategoryRepository.findById(c.id);
+            if (existing) {
+              await CategoryRepository.update(c.id, { name: c.name, synced: true });
+            } else {
+              await CategoryRepository.create({ id: c.id, name: c.name, synced: true });
+            }
+          }
+        } catch (error) {
+          console.warn("Failed to fetch categories from server:", error);
+        }
+      }
+      // Merge with local rows — covers offline mode and categories
+      // created offline that haven't synced yet (client_id rows).
+      const localData = await CategoryRepository.findAll();
+      const merged = new Map();
+      for (const c of serverData) merged.set(String(c.id), c);
+      for (const c of localData) {
+        if (!merged.has(String(c.id))) {
+          merged.set(String(c.id), { id: c.id, name: c.name });
+        }
+      }
+      setServerCategories(
+        [...merged.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)))
+      );
     } catch (error) {
-      // Error handling
+      console.error("Failed to load categories:", error);
     }
   };
 
