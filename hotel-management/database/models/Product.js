@@ -15,6 +15,8 @@ export class ProductModel extends Model {
   @field('current_stock') currentStock;
   @field('auto_deduct_on_sale') autoDeductOnSale;
   @field('packagings') packagings;
+  @field('cost_per_unit') costPerUnit;
+  @field('reorder_level') reorderLevel;
   @date('created_at') createdAt;
   @date('updated_at') updatedAt;
   @field('synced') synced;

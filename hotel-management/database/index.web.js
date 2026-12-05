@@ -29,6 +29,7 @@ import { CashMovementModel } from "./models/CashMovement";
 import { ExpensePaymentModel } from "./models/ExpensePayment";
 import { StockMovementModel } from "./models/StockMovement";
 import { SalaryPaymentModel } from "./models/SalaryPayment";
+import { EmployeeContractModel } from "./models/EmployeeContract";
 
 const migrations = schemaMigrations({
   migrations: [
@@ -295,6 +296,44 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    {
+      toVersion: 8,
+      steps: [
+        addColumns({
+          table: 'products',
+          columns: [
+            { name: 'cost_per_unit', type: 'number', isOptional: true },
+            { name: 'reorder_level', type: 'number', isOptional: true },
+          ],
+        }),
+        addColumns({
+          table: 'employees',
+          columns: [
+            { name: 'email',      type: 'string', isOptional: true },
+            { name: 'phone',      type: 'string', isOptional: true },
+            { name: 'is_active',  type: 'boolean', isOptional: true },
+          ],
+        }),
+        createTable({
+          name: 'employee_contracts',
+          columns: [
+            { name: 'employee_id',          type: 'string', isIndexed: true },
+            { name: 'department',           type: 'string', isOptional: true },
+            { name: 'position',             type: 'string', isOptional: true },
+            { name: 'employment_type',      type: 'string', isOptional: true },
+            { name: 'date_hired',           type: 'string', isOptional: true },
+            { name: 'check_in_time',        type: 'string', isOptional: true },
+            { name: 'late_threshold_mins',  type: 'number', isOptional: true },
+            { name: 'working_days_per_week', type: 'number', isOptional: true },
+            { name: 'leave_pay_policy',     type: 'string', isOptional: true },
+            { name: 'is_active',            type: 'boolean', isOptional: true },
+            { name: 'created_at',           type: 'number' },
+            { name: 'updated_at',           type: 'number' },
+            { name: 'synced',               type: 'boolean' },
+          ],
+        }),
+      ],
+    },
   ],
 });
 
@@ -335,6 +374,7 @@ export const database = new Database({
     ExpensePaymentModel,
     StockMovementModel,
     SalaryPaymentModel,
+    EmployeeContractModel,
   ],
 });
 

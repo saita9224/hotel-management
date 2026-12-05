@@ -10,13 +10,13 @@ import { useReports } from "../../context/ReportsContext";
 
 export default function AttendanceReportTab({ year, month }) {
   const { colors } = useTheme();
-  const { attendanceReport, attendanceLoading, loadAttendanceReport } = useReports();
+  const { attendanceReport, attendanceLoading, loadAttendanceReport, dataVersion } = useReports();
 
   useEffect(() => {
     if (year && month) {
       loadAttendanceReport(year, month);
     }
-  }, [year, month]);
+  }, [year, month, dataVersion]);
 
   if (attendanceLoading) {
     return <ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} />;

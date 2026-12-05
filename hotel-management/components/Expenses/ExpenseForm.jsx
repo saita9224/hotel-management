@@ -19,6 +19,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useExpenses }  from "../../context/ExpensesContext";
 import { useInventory } from "../../context/InventoryContext";
+import { useOffline }    from "../../context/OfflineContext";
 import { useTheme }     from "../../hooks/useTheme";
 import {
   suggestCategoryService,
@@ -28,7 +29,8 @@ const UNITS = ["kg", "g", "litres", "ml", "pcs", "bags", "boxes"];
 
 export default function ExpenseForm({ onClose }) {
   const { createExpense, notifyMenuOfNewProduct } = useExpenses();
-  const { products, loadProducts, serverCategories, createCategory } = useInventory();
+  const { products, loadProducts, serverCategories, createCategory, updateReorderLevel } = useInventory();
+  const { isOnline } = useOffline();
   const { colors } = useTheme();
 
   const [form, setForm] = useState({
@@ -77,6 +79,11 @@ export default function ExpenseForm({ onClose }) {
   // ── New product confirm modal ────────────────────────
   const [newProductModalVisible, setNewProductModalVisible] = useState(false);
   const [pendingNewProductData,  setPendingNewProductData]  = useState(null);
+
+  // ── Reorder level (par) modal ─────────────────────────
+  const [reorderModalVisible, setReorderModalVisible] = useState(false);
+  const [pendingReorderData,   setPendingReorderData]   = useState(null);
+  const [reorderInput,         setReorderInput]         = useState("");
 
   const set = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
 
@@ -187,10 +194,19 @@ export default function ExpenseForm({ onClose }) {
   const commitPurchase = async (input) => {
     setSubmitting(true);
     try {
-      await createExpense(input);
+      const result = await createExpense(input);
       if (input.inventory_action && input.inventory_action !== "NONE") {
         await loadProducts();
         await notifyMenuOfNewProduct(Boolean(input.auto_deduct_on_sale));
+      }
+      // Par level isn't part of the create-expense mutation — apply it
+      // separately once the product exists (online only).
+      if (input.reorder_level != null && result?.matchedProduct?.id && isOnline) {
+        try {
+          await updateReorderLevel(result.matchedProduct.id, input.reorder_level);
+        } catch (reorderErr) {
+          console.warn("Failed to set reorder level:", reorderErr?.message);
+        }
       }
       onClose?.();
     } catch (err) {
@@ -245,8 +261,39 @@ export default function ExpenseForm({ onClose }) {
     setCustomUnit("");
     if (!pendingUnitData) return;
     const { itemName, purchase, autoDeduct } = pendingUnitData;
-    commitPurchase({ ...purchase, inventory_action: "CREATE_PRODUCT", product_name: itemName, product_unit: unit, category_id: form.category_id, auto_deduct_on_sale: autoDeduct });
+    setPendingReorderData({ itemName, purchase, autoDeduct, unit });
+    setReorderInput("");
+    setReorderModalVisible(true);
     setPendingUnitData(null);
+  };
+
+  const finishCreateProduct = (reorderLevel) => {
+    const { itemName, purchase, autoDeduct, unit } = pendingReorderData;
+    commitPurchase({
+      ...purchase,
+      inventory_action: "CREATE_PRODUCT",
+      product_name: itemName,
+      product_unit: unit,
+      category_id: form.category_id,
+      auto_deduct_on_sale: autoDeduct,
+      reorder_level: reorderLevel,
+    });
+    setPendingReorderData(null);
+  };
+
+  const confirmReorderLevel = () => {
+    setReorderModalVisible(false);
+    const trimmed = reorderInput.trim();
+    if (trimmed !== "" && (!Number.isFinite(Number(trimmed)) || Number(trimmed) < 0)) {
+      return Alert.alert("Validation", "Reorder level must be a positive number (or leave empty).");
+    }
+    finishCreateProduct(trimmed === "" ? null : Number(trimmed));
+  };
+
+  // Cancel still creates the product — just without a par level.
+  const closeReorderModal = () => {
+    setReorderModalVisible(false);
+    finishCreateProduct(null);
   };
 
   const submitCustomUnit = () => {
@@ -838,6 +885,62 @@ export default function ExpenseForm({ onClose }) {
               )}
               <TouchableOpacity style={[modal.secondaryBtn, { borderColor: colors.border }]} onPress={closeUnitModal}>
                 <Text style={[modal.secondaryBtnText, { color: colors.tabBarInactive }]}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ══════════════════════════════════════════════════
+          MODAL 5 — Reorder level (par) for new product
+      ══════════════════════════════════════════════════ */}
+      <Modal visible={reorderModalVisible} transparent animationType="slide" statusBarTranslucent onRequestClose={closeReorderModal}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={modal.overlay}
+        >
+          <ScrollView
+            contentContainerStyle={modal.scrollContainer}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+            showsVerticalScrollIndicator={false}
+          >
+            <TouchableWithoutFeedback onPress={closeReorderModal}>
+              <View style={modal.backdropTouchArea} />
+            </TouchableWithoutFeedback>
+            <View style={[modal.sheet, { backgroundColor: colors.card }]}>
+              <View style={modal.handleRow}><View style={[modal.handle, { backgroundColor: colors.border }]} /></View>
+              <View style={[modal.iconCircle, { backgroundColor: colors.accent + "20" }]}>
+                <Ionicons name="alert-circle-outline" size={28} color={colors.accent} />
+              </View>
+              <Text style={[modal.title, { color: colors.text }]}>Reorder Level?</Text>
+              <Text style={[modal.body, { color: colors.tabBarInactive }]}>
+                {`Get a low-stock alert when "${pendingReorderData?.itemName}" falls to or below a set amount (in ${pendingReorderData?.unit}).\n\nLeave empty to use the default (< 10).`}
+              </Text>
+              <View style={[styles.fieldRow, { borderColor: colors.border, backgroundColor: colors.background, marginBottom: 8 }]}>
+                <Ionicons name="water-outline" size={16} color={colors.tabBarInactive} style={styles.fieldIcon} />
+                <TextInput
+                  autoFocus
+                  placeholder={`e.g. 20 ${pendingReorderData?.unit || "units"}`}
+                  placeholderTextColor={colors.tabBarInactive}
+                  keyboardType="decimal-pad"
+                  value={reorderInput}
+                  onChangeText={setReorderInput}
+                  style={[styles.fieldInput, { color: colors.text }]}
+                  returnKeyType="done"
+                  onSubmitEditing={confirmReorderLevel}
+                />
+              </View>
+              {!isOnline && (
+                <Text style={{ fontSize: 11, color: colors.tabBarInactive, marginBottom: 8, textAlign: "center" }}>
+                  Par level will be applied once you&rsquo;re back online.
+                </Text>
+              )}
+              <TouchableOpacity style={[modal.primaryBtn, { backgroundColor: colors.accent }]} onPress={confirmReorderLevel}>
+                <Text style={modal.primaryBtnText}>Save & Create Product</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[modal.secondaryBtn, { borderColor: colors.border }]} onPress={closeReorderModal}>
+                <Text style={[modal.secondaryBtnText, { color: colors.tabBarInactive }]}>Skip — No Par Level</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>

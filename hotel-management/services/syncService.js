@@ -13,6 +13,7 @@ import { OrderItemRepository } from "../database/repositories/orderItemRepositor
 import { MenuRepository } from "../database/repositories/menuRepository";
 import { SessionRepository } from "../database/repositories/sessionRepository";
 import { CreditAccountRepository } from "../database/repositories/creditAccountRepository";
+import { EmployeeContractRepository } from "../database/repositories/employeeContractRepository";
 import { database } from "../database";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -323,6 +324,12 @@ async function applyProducts(changes) {
           unit: p.unit,
           current_stock: Number(p.current_stock ?? existing.current_stock),
           auto_deduct_on_sale: p.auto_deduct_on_sale,
+          cost_per_unit: p.cost_per_unit !== undefined
+            ? (p.cost_per_unit != null ? Number(p.cost_per_unit) : null)
+            : undefined,
+          reorder_level: p.reorder_level !== undefined
+            ? (p.reorder_level != null ? Number(p.reorder_level) : null)
+            : undefined,
           synced: true,
         });
       } else {
@@ -333,6 +340,8 @@ async function applyProducts(changes) {
           unit: p.unit,
           current_stock: Number(p.current_stock ?? pendingLocal?.current_stock ?? 0),
           auto_deduct_on_sale: p.auto_deduct_on_sale,
+          cost_per_unit: p.cost_per_unit != null ? Number(p.cost_per_unit) : null,
+          reorder_level: p.reorder_level != null ? Number(p.reorder_level) : null,
           synced: true,
         });
       }
@@ -806,6 +815,44 @@ async function applySalaryRecords(changes) {
   }
 }
 
+async function applyEmployees(changes) {
+  const t = changes.employees;
+  if (!t) return;
+  for (const e of [...(t.created || []), ...(t.updated || [])]) {
+    try {
+      await applySyncedRow("employees", e, (r, isUpdate) => {
+        if (e.name != null) r.name = e.name;
+        r.email = e.email ?? null;
+        r.phone = e.phone ?? null;
+        r.isActive = e.is_active != null ? Boolean(e.is_active) : (isUpdate ? r.isActive : true);
+        if (!isUpdate) {
+          r.role = e.role || "EMPLOYEE";
+          r.permissions = JSON.stringify(e.permissions || []);
+        }
+        r.createdAt = toMs(e.created_at) ?? Date.now();
+        r.updatedAt = Date.now();
+        r.synced = true;
+      });
+    } catch (err) {
+      console.warn("Failed to apply employee delta:", e.id, err);
+    }
+  }
+  await applyDeletedRows("employees", t.deleted || []);
+}
+
+async function applyEmployeeContracts(changes) {
+  const t = changes.employee_contracts;
+  if (!t) return;
+  for (const c of [...(t.created || []), ...(t.updated || [])]) {
+    try {
+      await EmployeeContractRepository.upsert(c);
+    } catch (err) {
+      console.warn("Failed to apply employee contract delta:", c.id, err);
+    }
+  }
+  await applyDeletedRows("employee_contracts", t.deleted || []);
+}
+
 async function applySalaryPayments(changes) {
   const t = changes.salary_payments;
   if (!t) return;
@@ -871,6 +918,8 @@ export async function applyServerChanges(changes) {
   await applyLeaveRequests(changes);
   await applySalaryRecords(changes);
   await applySalaryPayments(changes);
+  await applyEmployees(changes);
+  await applyEmployeeContracts(changes);
 }
 
 export async function pullAndApplyServerChanges() {

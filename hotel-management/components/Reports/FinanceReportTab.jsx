@@ -39,12 +39,13 @@ export default function FinanceReportTab({ startDate, endDate }) {
   const reportsContext = useReports();
   const creditReport = reportsContext?.creditReport;
   const loadCreditReport = reportsContext?.loadCreditReport;
+  const dataVersion = reportsContext?.dataVersion;
 
   React.useEffect(() => {
     if (subTab === "aging" && loadCreditReport) {
       loadCreditReport();
     }
-  }, [subTab, loadCreditReport]);
+  }, [subTab, loadCreditReport, dataVersion]);
 
   const {
     pnl,
@@ -54,7 +55,7 @@ export default function FinanceReportTab({ startDate, endDate }) {
     error,
     permissionDenied,
     refresh,
-  } = useFinance(startDate, endDate);
+  } = useFinance(startDate, endDate, dataVersion);
 
   // ── 1. Permission Denied View ──────────────────────────────
   if (permissionDenied) {

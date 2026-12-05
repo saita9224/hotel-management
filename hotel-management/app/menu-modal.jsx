@@ -5,7 +5,7 @@
 //   on top of the tinted background
 // - Collapse/expand marker (chevron) lives on the parent row
 
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   View,
   Text,
@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, usePathname } from "expo-router";
+import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "../context/AuthContext";
@@ -64,11 +65,13 @@ export default function MenuModal() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
 
-  const [expanded, setExpanded] = useState({
-    business: true,
-    operations: true,
-    account: true,
-  });
+  const [expandedGroup, setExpandedGroup] = useState(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => setExpandedGroup(null);
+    }, [])
+  );
 
   // Filter nav groups based on permissions
   const filteredGroups = NAV_GROUPS.map((group) => ({
@@ -80,7 +83,7 @@ export default function MenuModal() {
   })).filter((group) => group.items.length > 0);
 
   const toggleGroup = (id) =>
-    setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+    setExpandedGroup((current) => (current === id ? null : id));
 
   const isActive = (route) =>
     Boolean(route) && (pathname === route || pathname.startsWith(`${route}/`));
@@ -188,7 +191,7 @@ export default function MenuModal() {
         showsVerticalScrollIndicator={false}
       >
         {filteredGroups.map((group) => {
-          const open = Boolean(expanded[group.id]);
+          const open = expandedGroup === group.id;
           return (
             <View key={group.id} style={styles.group}>
               {/* Group parent row — carries the collapse marker */}

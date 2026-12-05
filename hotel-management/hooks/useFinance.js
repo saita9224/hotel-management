@@ -8,12 +8,11 @@ import {
   fetchBalanceFromApi,
   fetchAgingFromApi,
   saveFinanceCache,
-  getCachedFinanceData,
   calculateLocalFinanceData,
   FinancePermissionError,
 } from "../services/financeService";
 
-export function useFinance(startDate, endDate) {
+export function useFinance(startDate, endDate, dataVersion = 0) {
   const { permissions = [], roles = [] } = useAuth();
   const { isConnected } = useNetworkStatus();
 
@@ -63,7 +62,25 @@ export function useFinance(startDate, endDate) {
 
     const asOfDate = endDate;
 
-    // 1. If online, attempt to fetch from DRF server
+    // 1. Local-first: compute from WatermelonDB (kept fresh by sync pulls
+    //    and local writes via dataVersion invalidation).
+    try {
+      const local = await calculateLocalFinanceData(startDate, endDate);
+      setPnL(local.pnl);
+      setBalance(local.balance);
+      setAging(local.aging);
+      setIsOfflineData(true);
+      setLastSynced(new Date());
+    } catch (localErr) {
+      console.error("Local finance calculation failed:", localErr);
+      setError("Failed to load local financial records.");
+      setLoading(false);
+      return;
+    }
+
+    // 2. When online, hit the API in the background: enforces the
+    //    FINANCE_VIEW permission server-side and warms the local cache.
+    //    Displayed values remain the local computation.
     if (isConnected !== false) {
       try {
         const [pnlRes, balanceRes, agingRes] = await Promise.all([
@@ -71,14 +88,6 @@ export function useFinance(startDate, endDate) {
           fetchBalanceFromApi(asOfDate),
           fetchAgingFromApi(),
         ]);
-
-        setPnL(pnlRes);
-        setBalance(balanceRes);
-        setAging(agingRes);
-        setIsOfflineData(false);
-        setLastSynced(new Date());
-
-        // Cache in WatermelonDB in background
         saveFinanceCache({
           pnl: pnlRes,
           balance: balanceRes,
@@ -87,46 +96,18 @@ export function useFinance(startDate, endDate) {
           endDate,
           asOfDate,
         }).catch((e) => console.warn("Failed to update WatermelonDB finance cache:", e));
-
-        setLoading(false);
-        return;
       } catch (err) {
         if (err instanceof FinancePermissionError || err.status === 403) {
           setPermissionDenied(true);
           setError("You do not have the FINANCE_VIEW permission to view financial statements.");
-          setLoading(false);
-          return;
+        } else {
+          console.warn("Background finance API refresh failed:", err.message);
         }
-
-        // If network error occurred, proceed to offline cache fallback
-        console.warn("Online fetch failed, falling back to local WatermelonDB cache:", err.message);
       }
     }
 
-    // 2. Offline / Fallback flow:
-    try {
-      const cached = await getCachedFinanceData(startDate, endDate, asOfDate);
-
-      if (cached.pnl) {
-        setPnL(cached.pnl);
-        setBalance(cached.balance);
-        setAging(cached.aging);
-        setIsOfflineData(true);
-      } else {
-        // No exact cache found for this period -> compute from local WatermelonDB receipts and expenses!
-        const local = await calculateLocalFinanceData(startDate, endDate);
-        setPnL(local.pnl);
-        setBalance(local.balance);
-        setAging(local.aging);
-        setIsOfflineData(true);
-      }
-    } catch (cacheErr) {
-      setError("Failed to load local financial records.");
-      console.error(cacheErr);
-    } finally {
-      setLoading(false);
-    }
-  }, [startDate, endDate, isConnected, hasFinancePermission]);
+    setLoading(false);
+  }, [startDate, endDate, isConnected, hasFinancePermission, dataVersion]);
 
   useEffect(() => {
     loadData();

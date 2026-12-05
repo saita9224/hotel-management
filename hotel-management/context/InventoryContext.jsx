@@ -35,6 +35,7 @@ import {
   createStockMovementReasonService,
   updateStockMovementReasonService,
   deleteStockMovementReasonService,
+  updateProductReorderLevelService,
 } from "../services/inventoryService";
 
 const InventoryContext = createContext();
@@ -758,6 +759,25 @@ export const InventoryProvider = ({ children }) => {
   };
 
   // =====================================================
+  // UPDATE REORDER LEVEL (par level)
+  // Online-only — not part of the offline sync registry.
+  // =====================================================
+
+  const updateReorderLevel = async (productId, reorderLevel) => {
+    const result = await updateProductReorderLevelService(productId, reorderLevel);
+    const value = result?.reorder_level !== undefined
+      ? result.reorder_level
+      : (reorderLevel != null ? Number(reorderLevel) : null);
+    await ProductRepository.update(String(productId), { reorder_level: value });
+    setProducts((prev) =>
+      prev.map((p) =>
+        String(p.id) === String(productId) ? { ...p, reorder_level: value } : p
+      )
+    );
+    return value;
+  };
+
+  // =====================================================
   // PRODUCT PACKAGING (unit conversion)
   // =====================================================
 
@@ -808,6 +828,7 @@ export const InventoryProvider = ({ children }) => {
       rejectReconciliation,
       createPackaging,
       deletePackaging,
+      updateReorderLevel,
     }),
     [enrichedProducts, categories, serverCategories, stockReasons, reasonsLoading, loading, pendingReconciliations]
   );

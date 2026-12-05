@@ -52,14 +52,17 @@ const normalizeExpenseSummary = (d) => ({
 });
 
 const normalizeStockHealth = (p) => ({
-  product_id:        p.productId,
-  product_name:      p.productName,
-  unit:              p.unit,
-  current_stock:     Number(p.currentStock ?? 0),
-  status:            p.status,
-  total_in:          Number(p.totalIn ?? 0),
-  total_out:         Number(p.totalOut ?? 0),
-  total_adjustments: Number(p.totalAdjustments ?? 0),
+  product_id:          p.productId,
+  product_name:        p.productName,
+  unit:                p.unit,
+  current_stock:       Number(p.currentStock ?? 0),
+  status:              p.status,
+  reorder_level:       p.reorderLevel != null ? Number(p.reorderLevel) : null,
+  avg_daily_usage:     p.avgDailyUsage != null ? Number(p.avgDailyUsage) : 0,
+  stock_coverage_days: p.stockCoverageDays != null ? Number(p.stockCoverageDays) : null,
+  total_in:            Number(p.totalIn ?? 0),
+  total_out:           Number(p.totalOut ?? 0),
+  total_adjustments:   Number(p.totalAdjustments ?? 0),
 });
 
 const normalizePayrollSummary = (d) => ({
@@ -202,6 +205,9 @@ export const fetchStockHealthService = async (startDate, endDate) => {
         unit
         currentStock
         status
+        reorderLevel
+        avgDailyUsage
+        stockCoverageDays
         totalIn
         totalOut
         totalAdjustments

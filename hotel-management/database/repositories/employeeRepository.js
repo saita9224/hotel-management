@@ -30,6 +30,11 @@ export const EmployeeRepository = {
         record.name = employeeData.name;
         record.role = employeeData.role || 'EMPLOYEE';
         record.permissions = JSON.stringify(employeeData.permissions || []);
+        if (employeeData.email !== undefined) record.email = employeeData.email ?? null;
+        if (employeeData.phone !== undefined) record.phone = employeeData.phone ?? null;
+        if (employeeData.is_active !== undefined || employeeData.isActive !== undefined) {
+          record.isActive = Boolean(employeeData.is_active ?? employeeData.isActive);
+        }
         record.createdAt = Date.now();
         record.updatedAt = Date.now();
         record.synced = false;
@@ -44,6 +49,11 @@ export const EmployeeRepository = {
         if (updates.name !== undefined) record.name = updates.name;
         if (updates.role !== undefined) record.role = updates.role;
         if (updates.permissions !== undefined) record.permissions = JSON.stringify(updates.permissions);
+        if (updates.email !== undefined) record.email = updates.email ?? null;
+        if (updates.phone !== undefined) record.phone = updates.phone ?? null;
+        if (updates.is_active !== undefined || updates.isActive !== undefined) {
+          record.isActive = Boolean(updates.is_active ?? updates.isActive);
+        }
         record.updatedAt = Date.now();
         record.synced = false;
       });

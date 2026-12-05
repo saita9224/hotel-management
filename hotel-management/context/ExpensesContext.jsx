@@ -187,6 +187,7 @@ export const ExpensesProvider = ({ children }) => {
           unit: input.product_unit || "pcs",
           current_stock: Number(input.quantity),
           auto_deduct_on_sale: Boolean(input.auto_deduct_on_sale),
+          reorder_level: input.reorder_level != null ? Number(input.reorder_level) : null,
           synced: false,
         });
         matchedProduct = createdProduct;

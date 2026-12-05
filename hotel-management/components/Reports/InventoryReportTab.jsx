@@ -15,16 +15,29 @@ const STATUS_COLORS = {
   OUT: "#FF453A",
 };
 
+// Human format for stock coverage: <1 → "less than a day",
+// 1–29 → "N days", ≥30 → "N months". null → "no recent usage".
+const formatCoverage = (days) => {
+  if (days == null) return "no recent usage";
+  if (days < 1) return "less than a day of stock";
+  if (days < 30) {
+    const d = Math.round(days);
+    return `≈ ${d} day${d === 1 ? "" : "s"} of stock`;
+  }
+  const months = Math.round(days / 30);
+  return `≈ ${months} month${months === 1 ? "" : "s"} of stock`;
+};
+
 export default function InventoryReportTab({ startDate, endDate }) {
   const { colors } = useTheme();
-  const { stockReport, stockLoading, loadStockReport } = useReports();
+  const { stockReport, stockLoading, loadStockReport, dataVersion } = useReports();
   const [filter, setFilter] = useState("ALL");
 
   useEffect(() => {
     if (startDate && endDate) {
       loadStockReport(startDate, endDate);
     }
-  }, [startDate, endDate]);
+  }, [startDate, endDate, dataVersion]);
 
   const okCount  = stockReport.filter((p) => p.status === "OK").length;
   const lowCount = stockReport.filter((p) => p.status === "LOW").length;
@@ -127,6 +140,15 @@ export default function InventoryReportTab({ startDate, endDate }) {
                     : ""}
                 </Text>
               </View>
+
+              {/* Usage / coverage / par */}
+              <Text style={{ color: colors.tabBarInactive, fontSize: 11, marginTop: 4 }}>
+                {formatCoverage(item.stock_coverage_days)}
+                {item.avg_daily_usage > 0
+                  ? ` • uses ${parseFloat(item.avg_daily_usage.toFixed(1))} ${item.unit}/day`
+                  : ""}
+                {item.reorder_level != null ? ` • par: ${item.reorder_level} ${item.unit}` : ""}
+              </Text>
             </View>
           );
         }}

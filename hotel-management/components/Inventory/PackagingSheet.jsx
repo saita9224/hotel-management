@@ -1,6 +1,6 @@
 // components/Inventory/PackagingSheet.jsx
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Modal,
   View,
@@ -18,10 +18,13 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 
 import { useInventory } from "../../context/InventoryContext";
+import { useOffline } from "../../context/OfflineContext";
 import { useTheme } from "../../hooks/useTheme";
+import { SemanticColors } from "../../theme/tokens";
 
 export default function PackagingSheet({ visible, product, onClose }) {
-  const { createPackaging, deletePackaging } = useInventory();
+  const { createPackaging, deletePackaging, updateReorderLevel } = useInventory();
+  const { isOnline } = useOffline();
   const { colors } = useTheme();
 
   const [label, setLabel]             = useState("");
@@ -31,7 +34,31 @@ export default function PackagingSheet({ visible, product, onClose }) {
   const [saving, setSaving]           = useState(false);
   const [deletingId, setDeletingId]   = useState(null);
 
+  const [reorderValue, setReorderValue] = useState("");
+  const [reorderSaving, setReorderSaving] = useState(false);
+
   const packagings = product?.packagings || [];
+
+  // Sync the par-level input whenever a different product is opened
+  useEffect(() => {
+    setReorderValue(product?.reorder_level != null ? String(product.reorder_level) : "");
+  }, [product?.id, product?.reorder_level]);
+
+  const saveReorderLevel = async () => {
+    const trimmed = reorderValue.trim();
+    const level = trimmed === "" ? null : Number(trimmed);
+    if (trimmed !== "" && (!Number.isFinite(level) || level < 0)) {
+      return Alert.alert("Validation", "Reorder level must be a positive number (or empty to clear).");
+    }
+    try {
+      setReorderSaving(true);
+      await updateReorderLevel(product.id, level);
+    } catch (err) {
+      Alert.alert("Error", err?.message || "Failed to update reorder level.");
+    } finally {
+      setReorderSaving(false);
+    }
+  };
 
   const resetForm = () => {
     setLabel("");
@@ -137,7 +164,7 @@ export default function PackagingSheet({ visible, product, onClose }) {
             {/* Existing packagings */}
             {packagings.length === 0 ? (
               <Text style={{ color: colors.tabBarInactive, fontSize: 13, marginBottom: 12 }}>
-                No packagings yet. Add units like "crate" or "bale" to buy/sell in bulk.
+                No packagings yet. Add units like &quot;crate&quot; or &quot;bale&quot; to buy/sell in bulk.
               </Text>
             ) : (
               packagings.map((pk) => (
@@ -175,6 +202,40 @@ export default function PackagingSheet({ visible, product, onClose }) {
                 </View>
               ))
             )}
+
+            {/* Reorder level (par) */}
+            <Text style={[styles.label, { color: colors.tabBarInactive, marginTop: 18 }]}>Reorder Level (Par)</Text>
+            <Text style={{ color: colors.tabBarInactive, fontSize: 12, marginBottom: 8 }}>
+              Get a LOW alert when stock falls to or below this amount (in {product.unit}). Empty = default (&lt;10).
+            </Text>
+            {!isOnline && (
+              <View style={[styles.offlineNote, { backgroundColor: SemanticColors.warning + "20", borderColor: SemanticColors.warning }]}>
+                <Ionicons name="cloud-offline-outline" size={14} color={SemanticColors.warning} />
+                <Text style={{ color: SemanticColors.warning, fontSize: 11, flex: 1, marginLeft: 6 }}>
+                  Requires internet connection.
+                </Text>
+              </View>
+            )}
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <TextInput
+                style={[styles.input, { flex: 1, borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+                placeholder={`e.g. 20 ${product.unit}`}
+                placeholderTextColor={colors.tabBarInactive}
+                keyboardType="decimal-pad"
+                value={reorderValue}
+                onChangeText={setReorderValue}
+                editable={isOnline}
+              />
+              <TouchableOpacity
+                style={[styles.pkSaveBtn, { backgroundColor: !isOnline || reorderSaving ? colors.border : colors.accent }]}
+                onPress={saveReorderLevel}
+                disabled={!isOnline || reorderSaving}
+              >
+                {reorderSaving
+                  ? <ActivityIndicator size="small" color="#fff" />
+                  : <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13 }}>Save</Text>}
+              </TouchableOpacity>
+            </View>
 
             {/* Add form */}
             <Text style={[styles.label, { color: colors.tabBarInactive, marginTop: 14 }]}>Add / Update Packaging</Text>
@@ -247,5 +308,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 13, marginBottom: 6 },
   input: { borderWidth: 1, borderRadius: 8, padding: 10, fontSize: 14 },
   toggleRow: { flexDirection: "row", alignItems: "center", marginTop: 10 },
+  offlineNote: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: 8, padding: 8, marginBottom: 8 },
+  pkSaveBtn: { paddingHorizontal: 18, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   button: { marginTop: 18, padding: 13, borderRadius: 10, alignItems: "center" },
 });

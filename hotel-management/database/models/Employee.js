@@ -8,6 +8,9 @@ export class EmployeeModel extends Model {
   @field('name') name;
   @field('role') role;
   @field('permissions') permissions; // JSON string
+  @field('email') email;
+  @field('phone') phone;
+  @field('is_active') isActive;
   @date('created_at') createdAt;
   @date('updated_at') updatedAt;
   @field('synced') synced;

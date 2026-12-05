@@ -19,6 +19,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 
 import { useInventory } from "../../context/InventoryContext";
+import { useOffline }   from "../../context/OfflineContext";
 import { useTheme }     from "../../hooks/useTheme";
 import { useAuth }      from "../../context/AuthContext";
 import { hasPermission } from "../../utils/permissions";
@@ -27,7 +28,8 @@ import { suggestCategoryService } from "../../services/inventoryService";
 const UNITS = ["kg", "g", "liters", "ml", "pcs", "bags", "boxes"];
 
 export default function AddItemSheet({ onClose }) {
-  const { createProduct, serverCategories, createCategory, getReasonsForDirection } = useInventory();
+  const { createProduct, serverCategories, createCategory, getReasonsForDirection, updateReorderLevel } = useInventory();
+  const { isOnline } = useOffline();
   const { permissions } = useAuth();
   const { colors } = useTheme();
 
@@ -222,7 +224,7 @@ export default function AddItemSheet({ onClose }) {
 
     try {
       setSubmitting(true);
-      await createProduct({
+      const productId = await createProduct({
         name:                form.name.trim(),
         category_id:         form.category_id,
         unit:                form.unit,
@@ -234,6 +236,17 @@ export default function AddItemSheet({ onClose }) {
         packaging_def:       packagingDef,
         stock_unit:          hasPackaging && stockUnit === pkgLabelTrim ? pkgLabelTrim : null,
       });
+
+      // Par level is online-only (not in the sync registry) — best-effort
+      // after creation; failure shouldn't block the item being saved.
+      if (isOnline && productId && form.low_stock_alert && Number(form.alert_threshold) > 0) {
+        try {
+          await updateReorderLevel(productId, Number(form.alert_threshold));
+        } catch (reorderErr) {
+          console.warn("Failed to set reorder level:", reorderErr?.message);
+        }
+      }
+
       onClose?.();
     } catch (err) {
       Alert.alert("Error", err?.message || "Failed to add item.");

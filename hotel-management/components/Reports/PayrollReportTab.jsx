@@ -24,13 +24,13 @@ const STATUS_COLORS = {
 
 export default function PayrollReportTab({ year, month }) {
   const { colors } = useTheme();
-  const { payrollReport, payrollLoading, loadPayrollReport } = useReports();
+  const { payrollReport, payrollLoading, loadPayrollReport, dataVersion } = useReports();
 
   useEffect(() => {
     if (year && month) {
       loadPayrollReport(year, month);
     }
-  }, [year, month]);
+  }, [year, month, dataVersion]);
 
   if (payrollLoading) {
     return <ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} />;

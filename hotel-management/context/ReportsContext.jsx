@@ -5,17 +5,20 @@ import React, {
   useContext,
   useState,
   useMemo,
+  useEffect,
+  useRef,
 } from "react";
 
+import { database } from "../database";
 import {
-  fetchSalesReportService,
-  fetchProductPerformanceService,
-  fetchExpenseReportService,
-  fetchStockHealthService,
-  fetchPayrollReportService,
-  fetchAttendanceReportService,
-  fetchCreditExposureService,
-} from "../services/reportsService";
+  localSalesReport,
+  localProductPerformance,
+  localExpenseReport,
+  localStockHealth,
+  localPayrollReport,
+  localAttendanceReport,
+  localCreditExposure,
+} from "../services/localReportsService";
 
 const ReportsContext = createContext();
 export const useReports = () => useContext(ReportsContext);
@@ -40,6 +43,34 @@ export const ReportsProvider = ({ children }) => {
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [creditLoading,     setCreditLoading]     = useState(false);
 
+  // Bumped whenever any table backing a report changes (local writes or
+  // sync pulls). Report tabs include this in their fetch effect deps.
+  const [dataVersion, setDataVersion] = useState(0);
+  const debounceRef = useRef(null);
+
+  useEffect(() => {
+    const subscription = database.withChangesForTables(
+      [
+        "receipts", "orders", "order_items", "payments",
+        "expenses", "expense_payments", "products", "stock_movements",
+        "salary_records", "salary_payments",
+        "attendance", "leave_requests", "employees", "employee_contracts",
+        "credit_accounts",
+      ],
+      () => {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = setTimeout(() => {
+          setDataVersion((v) => v + 1);
+        }, 400);
+      }
+    );
+    return () => {
+      if (typeof subscription === "function") subscription();
+      else subscription?.unsubscribe?.();
+      clearTimeout(debounceRef.current);
+    };
+  }, []);
+
 
   // ======================================================
   // LOADERS
@@ -48,7 +79,7 @@ export const ReportsProvider = ({ children }) => {
   const loadSalesReport = async (startDate, endDate) => {
     try {
       setSalesLoading(true);
-      const data = await fetchSalesReportService(startDate, endDate);
+      const data = await localSalesReport(startDate, endDate);
       setSalesReport(data);
     } catch (err) {
       ("Sales Report Error:", err);
@@ -61,7 +92,7 @@ export const ReportsProvider = ({ children }) => {
   const loadProductReport = async (startDate, endDate, limit = 20) => {
     try {
       setProductLoading(true);
-      const data = await fetchProductPerformanceService(startDate, endDate, limit);
+      const data = await localProductPerformance(startDate, endDate, limit);
       setProductReport(data);
     } catch (err) {
       ("Product Report Error:", err);
@@ -74,7 +105,7 @@ export const ReportsProvider = ({ children }) => {
   const loadExpenseReport = async (startDate, endDate) => {
     try {
       setExpenseLoading(true);
-      const data = await fetchExpenseReportService(startDate, endDate);
+      const data = await localExpenseReport(startDate, endDate);
       setExpenseReport(data);
     } catch (err) {
       ("Expense Report Error:", err);
@@ -87,7 +118,7 @@ export const ReportsProvider = ({ children }) => {
   const loadStockReport = async (startDate, endDate) => {
     try {
       setStockLoading(true);
-      const data = await fetchStockHealthService(startDate, endDate);
+      const data = await localStockHealth(startDate, endDate);
       setStockReport(data);
     } catch (err) {
       ("Stock Report Error:", err);
@@ -100,7 +131,7 @@ export const ReportsProvider = ({ children }) => {
   const loadPayrollReport = async (year, month) => {
     try {
       setPayrollLoading(true);
-      const data = await fetchPayrollReportService(year, month);
+      const data = await localPayrollReport(year, month);
       setPayrollReport(data);
     } catch (err) {
       ("Payroll Report Error:", err);
@@ -113,7 +144,7 @@ export const ReportsProvider = ({ children }) => {
   const loadAttendanceReport = async (year, month) => {
     try {
       setAttendanceLoading(true);
-      const data = await fetchAttendanceReportService(year, month);
+      const data = await localAttendanceReport(year, month);
       setAttendanceReport(data);
     } catch (err) {
       ("Attendance Report Error:", err);
@@ -126,7 +157,7 @@ export const ReportsProvider = ({ children }) => {
   const loadCreditReport = async () => {
     try {
       setCreditLoading(true);
-      const data = await fetchCreditExposureService();
+      const data = await localCreditExposure();
       setCreditReport(data);
     } catch (err) {
       ("Credit Report Error:", err);
@@ -160,6 +191,9 @@ export const ReportsProvider = ({ children }) => {
     attendanceLoading,
     creditLoading,
 
+    // Invalidation
+    dataVersion,
+
     // Loaders
     loadSalesReport,
     loadProductReport,
@@ -183,6 +217,7 @@ export const ReportsProvider = ({ children }) => {
     payrollLoading,
     attendanceLoading,
     creditLoading,
+    dataVersion,
   ]);
 
   return (

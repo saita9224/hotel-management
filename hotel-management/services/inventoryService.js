@@ -27,6 +27,7 @@ const normalizeProduct = (p) => ({
   unit:                p.unit,
   current_stock:       Number(p.currentStock ?? 0),
   cost_per_unit:       p.costPerUnit != null ? Number(p.costPerUnit) : null,
+  reorder_level:       p.reorderLevel != null ? Number(p.reorderLevel) : null,
   auto_deduct_on_sale: p.autoDeductOnSale ?? false,
   packagings:          (p.packagings || []).map(normalizePackaging),
   created_at:          p.createdAt,
@@ -69,7 +70,7 @@ const PACKAGING_FIELDS = `
 `;
 
 const PRODUCT_FIELDS = `
-  id name unit currentStock costPerUnit autoDeductOnSale createdAt
+  id name unit currentStock costPerUnit reorderLevel autoDeductOnSale createdAt
   ${CATEGORY_FIELDS}
   ${PACKAGING_FIELDS}
 `;
@@ -594,4 +595,32 @@ export const deleteStockMovementReasonService = async (id) => {
     { id }
   );
   return true;
+};
+
+
+// ======================================================
+// UPDATE PRODUCT REORDER LEVEL (par level)
+// Online-only — not part of the offline sync registry.
+// Pass null to clear back to the default <10 rule.
+// ======================================================
+
+export const updateProductReorderLevelService = async (productId, reorderLevel) => {
+  const data = await graphqlRequest(
+    `
+    mutation($productId: ID!, $reorderLevel: Float) {
+      updateProductReorderLevel(productId: $productId, reorderLevel: $reorderLevel) {
+        id
+        reorderLevel
+      }
+    }
+  `,
+    {
+      productId:    String(productId),
+      reorderLevel: reorderLevel != null ? Number(reorderLevel) : null,
+    }
+  );
+  const result = data?.updateProductReorderLevel;
+  return result
+    ? { id: result.id, reorder_level: result.reorderLevel != null ? Number(result.reorderLevel) : null }
+    : null;
 };

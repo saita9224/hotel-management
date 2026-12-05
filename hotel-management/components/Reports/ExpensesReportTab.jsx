@@ -25,13 +25,13 @@ const SUPPLIER_COLORS = [
 
 export default function ExpensesReportTab({ startDate, endDate }) {
   const { colors } = useTheme();
-  const { expenseReport, expenseLoading, loadExpenseReport } = useReports();
+  const { expenseReport, expenseLoading, loadExpenseReport, dataVersion } = useReports();
 
   useEffect(() => {
     if (startDate && endDate) {
       loadExpenseReport(startDate, endDate);
     }
-  }, [startDate, endDate]);
+  }, [startDate, endDate, dataVersion]);
 
   const chartConfig = {
     backgroundGradientFrom: colors.card,

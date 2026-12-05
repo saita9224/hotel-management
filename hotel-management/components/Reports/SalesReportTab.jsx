@@ -26,13 +26,13 @@ const METHOD_COLORS = {
 
 export default function SalesReportTab({ startDate, endDate }) {
   const { colors } = useTheme();
-  const { salesReport, salesLoading, loadSalesReport } = useReports();
+  const { salesReport, salesLoading, loadSalesReport, dataVersion } = useReports();
 
   useEffect(() => {
     if (startDate && endDate) {
       loadSalesReport(startDate, endDate);
     }
-  }, [startDate, endDate]);
+  }, [startDate, endDate, dataVersion]);
 
   const chartConfig = {
     backgroundGradientFrom: colors.card,

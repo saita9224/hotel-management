@@ -2,7 +2,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 7, // v7: sync contract tables (categories, menu_categories, credit_accounts, cash_movements, expense_payments, stock_movements, salary_payments) + queue attempts + HR/POS column alignment
+  version: 8, // v8: products cost_per_unit/reorder_level + employees email/phone/is_active + employee_contracts table
 
   tables: [
     tableSchema({
@@ -14,6 +14,8 @@ export default appSchema({
         { name: 'current_stock', type: 'number' },
         { name: 'auto_deduct_on_sale', type: 'boolean' },
         { name: 'packagings', type: 'string', isOptional: true }, // JSON array of {id,label,quantity_in_base,is_purchase_unit,is_sale_unit}
+        { name: 'cost_per_unit', type: 'number', isOptional: true },
+        { name: 'reorder_level', type: 'number', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
         { name: 'synced', type: 'boolean' },
@@ -87,6 +89,27 @@ export default appSchema({
         { name: 'name', type: 'string' },
         { name: 'role', type: 'string' },
         { name: 'permissions', type: 'string' }, // JSON string
+        { name: 'email', type: 'string', isOptional: true },
+        { name: 'phone', type: 'string', isOptional: true },
+        { name: 'is_active', type: 'boolean', isOptional: true },
+        { name: 'created_at', type: 'number' },
+        { name: 'updated_at', type: 'number' },
+        { name: 'synced', type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'employee_contracts',
+      columns: [
+        { name: 'employee_id', type: 'string', isIndexed: true },
+        { name: 'department', type: 'string', isOptional: true },
+        { name: 'position', type: 'string', isOptional: true },
+        { name: 'employment_type', type: 'string', isOptional: true },
+        { name: 'date_hired', type: 'string', isOptional: true },
+        { name: 'check_in_time', type: 'string', isOptional: true },
+        { name: 'late_threshold_mins', type: 'number', isOptional: true },
+        { name: 'working_days_per_week', type: 'number', isOptional: true },
+        { name: 'leave_pay_policy', type: 'string', isOptional: true },
+        { name: 'is_active', type: 'boolean', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
         { name: 'synced', type: 'boolean' },

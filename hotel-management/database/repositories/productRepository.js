@@ -29,6 +29,8 @@ const normalizeWatermelonProduct = (p) => {
     current_stock: Number(p.currentStock ?? 0),
     auto_deduct_on_sale: Boolean(p.autoDeductOnSale),
     packagings: parsePackagings(p.packagings),
+    cost_per_unit: p.costPerUnit != null ? Number(p.costPerUnit) : null,
+    reorder_level: p.reorderLevel != null ? Number(p.reorderLevel) : null,
     created_at: createdAtStr,
     synced: Boolean(p.synced),
   };
@@ -74,6 +76,14 @@ export const ProductRepository = {
         if (productData.packagings !== undefined) {
           record.packagings = JSON.stringify(productData.packagings || []);
         }
+        if (productData.cost_per_unit !== undefined || productData.costPerUnit !== undefined) {
+          const c = productData.cost_per_unit ?? productData.costPerUnit;
+          record.costPerUnit = c != null ? Number(c) : null;
+        }
+        if (productData.reorder_level !== undefined || productData.reorderLevel !== undefined) {
+          const r = productData.reorder_level ?? productData.reorderLevel;
+          record.reorderLevel = r != null ? Number(r) : null;
+        }
         record.createdAt = isNaN(createdDate) ? Date.now() : createdDate;
         record.updatedAt = Date.now();
         record.synced = Boolean(productData.synced ?? false);
@@ -99,6 +109,14 @@ export const ProductRepository = {
         }
         if (updates.packagings !== undefined) {
           r.packagings = JSON.stringify(updates.packagings || []);
+        }
+        if (updates.cost_per_unit !== undefined || updates.costPerUnit !== undefined) {
+          const c = updates.cost_per_unit ?? updates.costPerUnit;
+          r.costPerUnit = c != null ? Number(c) : null;
+        }
+        if (updates.reorder_level !== undefined || updates.reorderLevel !== undefined) {
+          const rl = updates.reorder_level ?? updates.reorderLevel;
+          r.reorderLevel = rl != null ? Number(rl) : null;
         }
         r.updatedAt = Date.now();
         if (updates.synced !== undefined) r.synced = Boolean(updates.synced);

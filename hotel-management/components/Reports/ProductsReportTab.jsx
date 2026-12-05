@@ -18,14 +18,14 @@ const RANK_COLORS = ["#FFD700", "#C0C0C0", "#CD7F32"];
 
 export default function ProductsReportTab({ startDate, endDate }) {
   const { colors } = useTheme();
-  const { productReport, productLoading, loadProductReport } = useReports();
+  const { productReport, productLoading, loadProductReport, dataVersion } = useReports();
   const [sortBy, setSortBy] = useState("revenue");
 
   useEffect(() => {
     if (startDate && endDate) {
       loadProductReport(startDate, endDate, 20);
     }
-  }, [startDate, endDate]);
+  }, [startDate, endDate, dataVersion]);
 
   if (productLoading) {
     return <ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} />;
