@@ -29,6 +29,7 @@ import PackagingSheet    from "../../components/Inventory/PackagingSheet";
 import StockHistorySheet from "../../components/Inventory/StockHistorySheet";
 import StockCountScreen  from "../../components/Inventory/StockCountScreen";
 import SearchBar         from "../../components/common/SearchBar";
+import SearchSuggestions from "../../components/common/SearchSuggestions";
 import FilterChips       from "../../components/common/FilterChips";
 import EmptyState        from "../../components/common/EmptyState";
 import { SemanticColors } from "../../theme/tokens";
@@ -92,6 +93,7 @@ export default function InventoryScreen() {
   const [activeTab,        setActiveTab]        = useState("inventory");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery,      setSearchQuery]      = useState("");
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
   const [showAddSheet,     setShowAddSheet]     = useState(false);
   const [selectedProduct,  setSelectedProduct]  = useState(null);
   const [showDeduct,       setShowDeduct]       = useState(false);
@@ -169,6 +171,30 @@ export default function InventoryScreen() {
       return matchCategory && matchSearch;
     });
   }, [products, selectedCategory, searchQuery]);
+
+  const searchSuggestions = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (query.length < 2) return [];
+
+    const rank = (name) => {
+      if (name === query) return 0;
+      if (name.startsWith(query)) return 1;
+      return 2;
+    };
+
+    return products
+      .map((product) => ({ product, name: String(product.name || "").toLowerCase() }))
+      .filter(({ name }) => name.includes(query))
+      .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
+      .slice(0, 6)
+      .map(({ product }) => ({
+        id: product.id,
+        title: product.name,
+        subtitle: `${product.category?.name || "Uncategorized"} • ${Number(product.current_stock ?? 0)} ${product.unit || ""}`,
+        icon: "cube-outline",
+        product,
+      }));
+  }, [products, searchQuery]);
 
   const categoryGroups = useMemo(() => {
     const groups = {};
@@ -281,8 +307,21 @@ export default function InventoryScreen() {
           <>
             <SearchBar
               value={searchQuery}
-              onChangeText={setSearchQuery}
+              onChangeText={(value) => {
+                setSearchQuery(value);
+                setSuggestionsDismissed(false);
+              }}
               placeholder="Search products..."
+              style={{ marginBottom: 8, marginHorizontal: 12 }}
+            />
+            <SearchSuggestions
+              visible={!suggestionsDismissed}
+              suggestions={searchSuggestions}
+              onSelect={(suggestion) => {
+                setSearchQuery(suggestion.title);
+                setSelectedCategory("All");
+                setSuggestionsDismissed(true);
+              }}
               style={{ marginBottom: 8, marginHorizontal: 12 }}
             />
             <FilterChips

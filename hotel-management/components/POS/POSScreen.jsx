@@ -19,6 +19,7 @@ import { useTheme } from "../../hooks/useTheme";
 import { usePOS } from "../../context/POSContext";
 import { useMenu } from "../../context/MenuContext";
 import { useInventory } from "../../context/InventoryContext";
+import SearchSuggestions from "../../components/common/SearchSuggestions";
 
 const formatKES = (v) =>
   Number(v || 0).toLocaleString("en-KE", {
@@ -355,6 +356,36 @@ export default function POSScreen({ onClose, editReceipt = null }) {
     () => (menuItems ?? []).filter((m) => m.is_available && m.price > 0),
     [menuItems]
   );
+
+  const searchSuggestions = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (query.length < 2) return [];
+
+    const rank = (name) => {
+      if (name === query) return 0;
+      if (name.startsWith(query)) return 1;
+      return 2;
+    };
+
+    return availableMenuItems
+      .map((item) => ({ item, name: String(item.name || "").toLowerCase() }))
+      .filter(({ name }) => name.includes(query))
+      .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
+      .slice(0, 8)
+      .map(({ item }) => {
+        const category = menuCategories?.find((cat) => cat.key === item.category)?.name
+          ?? item.category
+          ?? "Other";
+        return {
+          id: item.id,
+          title: item.name,
+          subtitle: `${category} • KES ${formatKES(item.price)}`,
+          rightLabel: "Add",
+          icon: "restaurant-outline",
+          item,
+        };
+      });
+  }, [availableMenuItems, menuCategories, search]);
 
   // All category pills. Static "Frequent" and "All" always appear first.
   // The rest come from the backend menuCategories — keys, labels, and
@@ -720,6 +751,11 @@ export default function POSScreen({ onClose, editReceipt = null }) {
             </TouchableOpacity>
           )}
         </View>
+        <SearchSuggestions
+          suggestions={searchSuggestions}
+          onSelect={(suggestion) => addToCart(suggestion.item)}
+          style={{ marginBottom: 10 }}
+        />
 
         {/* ── CATEGORY PILLS (fixed) ────────────────────────────────── */}
         <ScrollView

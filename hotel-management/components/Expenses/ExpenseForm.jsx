@@ -21,6 +21,7 @@ import { useExpenses }  from "../../context/ExpensesContext";
 import { useInventory } from "../../context/InventoryContext";
 import { useOffline }    from "../../context/OfflineContext";
 import { useTheme }     from "../../hooks/useTheme";
+import SearchSuggestions from "../common/SearchSuggestions";
 import {
   suggestCategoryService,
 } from "../../services/inventoryService";
@@ -28,7 +29,7 @@ import {
 const UNITS = ["kg", "g", "litres", "ml", "pcs", "bags", "boxes"];
 
 export default function ExpenseForm({ onClose }) {
-  const { createExpense, notifyMenuOfNewProduct } = useExpenses();
+  const { createExpense, notifyMenuOfNewProduct, expenses, suppliers } = useExpenses();
   const { products, loadProducts, serverCategories, createCategory, updateReorderLevel } = useInventory();
   const { isOnline } = useOffline();
   const { colors } = useTheme();
@@ -84,6 +85,8 @@ export default function ExpenseForm({ onClose }) {
   const [reorderModalVisible, setReorderModalVisible] = useState(false);
   const [pendingReorderData,   setPendingReorderData]   = useState(null);
   const [reorderInput,         setReorderInput]         = useState("");
+  const [itemSuggestionsDismissed, setItemSuggestionsDismissed] = useState(false);
+  const [supplierSuggestionsDismissed, setSupplierSuggestionsDismissed] = useState(false);
 
   const set = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
 
@@ -117,6 +120,95 @@ export default function ExpenseForm({ onClose }) {
   const selectedPackagingObj = purchasePackagings.find(
     (pk) => pk.label === selectedPackaging
   ) || null;
+
+  const rankSuggestion = (name, query) => {
+    if (name === query) return 0;
+    if (name.startsWith(query)) return 1;
+    return 2;
+  };
+
+  const itemSuggestions = React.useMemo(() => {
+    const query = form.item_name.trim().toLowerCase();
+    if (query.length < 2) return [];
+
+    const productNames = new Set();
+    const productMatches = products
+      .map((product) => ({
+        product,
+        name: String(product.name || "").toLowerCase(),
+      }))
+      .filter(({ name }) => name.includes(query))
+      .sort((a, b) => rankSuggestion(a.name, query) - rankSuggestion(b.name, query) || a.name.localeCompare(b.name))
+      .map(({ product }) => {
+        productNames.add(String(product.name || "").trim().toLowerCase());
+        return {
+          id: `product-${product.id}`,
+          title: product.name,
+          subtitle: `${product.category?.name || "Uncategorized"} • ${Number(product.current_stock ?? 0)} ${product.unit || ""}`,
+          icon: "cube-outline",
+          itemName: product.name,
+        };
+      });
+
+    const expenseMatches = [...new Set(
+      (expenses || [])
+        .map((expense) => String(expense.item_name || "").trim())
+        .filter(Boolean)
+    )]
+      .map((name) => ({ name, lowerName: name.toLowerCase() }))
+      .filter(({ lowerName }) => lowerName.includes(query) && !productNames.has(lowerName))
+      .sort((a, b) => rankSuggestion(a.lowerName, query) - rankSuggestion(b.lowerName, query) || a.lowerName.localeCompare(b.lowerName))
+      .map(({ name }) => ({
+        id: `expense-item-${name}`,
+        title: name,
+        subtitle: "Past expense item",
+        icon: "receipt-outline",
+        itemName: name,
+      }));
+
+    return [...productMatches, ...expenseMatches]
+      .sort((a, b) =>
+        rankSuggestion(String(a.title || "").toLowerCase(), query) -
+          rankSuggestion(String(b.title || "").toLowerCase(), query) ||
+        String(a.title || "").localeCompare(String(b.title || ""))
+      )
+      .slice(0, 8);
+  }, [expenses, form.item_name, products]);
+
+  const supplierSuggestions = React.useMemo(() => {
+    const query = form.supplier_name.trim().toLowerCase();
+    if (query.length < 2) return [];
+
+    const supplierMatches = (suppliers || [])
+      .map((supplier) => ({
+        id: `supplier-${supplier.id}`,
+        title: supplier.name,
+        subtitle: "Saved supplier",
+        icon: "business-outline",
+        supplierName: supplier.name,
+      }))
+      .filter((item) => String(item.title || "").toLowerCase().includes(query));
+
+    const seen = new Set(supplierMatches.map((item) => String(item.title || "").trim().toLowerCase()));
+    const expenseSupplierMatches = [...new Set(
+      (expenses || [])
+        .map((expense) => String(expense.supplier_name || "").trim())
+        .filter(Boolean)
+    )]
+      .map((name) => ({ name, lowerName: name.toLowerCase() }))
+      .filter(({ lowerName }) => lowerName.includes(query) && !seen.has(lowerName))
+      .map(({ name }) => ({
+        id: `expense-supplier-${name}`,
+        title: name,
+        subtitle: "From past expenses",
+        icon: "business-outline",
+        supplierName: name,
+      }));
+
+    return [...supplierMatches, ...expenseSupplierMatches]
+      .sort((a, b) => rankSuggestion(String(a.title || "").toLowerCase(), query) - rankSuggestion(String(b.title || "").toLowerCase(), query) || String(a.title || "").localeCompare(String(b.title || "")))
+      .slice(0, 6);
+  }, [expenses, form.supplier_name, suppliers]);
 
   // Reset packaging choice when the item name changes
   React.useEffect(() => {
@@ -426,7 +518,10 @@ export default function ExpenseForm({ onClose }) {
               placeholder="e.g. Basmati Rice, Organic Tomatoes"
               placeholderTextColor={colors.tabBarInactive}
               value={form.item_name}
-              onChangeText={v => set("item_name", v)}
+              onChangeText={(v) => {
+                set("item_name", v);
+                setItemSuggestionsDismissed(false);
+              }}
               onSubmitEditing={() => quantityRef.current?.focus()}
               blurOnSubmit={false}
               style={[styles.fieldInput, { color: colors.text }]}
@@ -436,6 +531,15 @@ export default function ExpenseForm({ onClose }) {
               <ActivityIndicator size="small" color={colors.accent} style={{ marginRight: 4 }} />
             )}
           </View>
+          <SearchSuggestions
+            visible={!itemSuggestionsDismissed}
+            suggestions={itemSuggestions}
+            onSelect={(suggestion) => {
+              set("item_name", suggestion.itemName);
+              setItemSuggestionsDismissed(true);
+            }}
+            style={{ marginTop: 8 }}
+          />
 
           <View style={styles.twoCol}>
             <View style={{ flex: 1 }}>
@@ -551,11 +655,23 @@ export default function ExpenseForm({ onClose }) {
               placeholder="Supplier name"
               placeholderTextColor={colors.tabBarInactive}
               value={form.supplier_name}
-              onChangeText={v => set("supplier_name", v)}
+              onChangeText={(v) => {
+                set("supplier_name", v);
+                setSupplierSuggestionsDismissed(false);
+              }}
               style={[styles.fieldInput, { color: colors.text }]}
               returnKeyType="done"
             />
           </View>
+          <SearchSuggestions
+            visible={!supplierSuggestionsDismissed}
+            suggestions={supplierSuggestions}
+            onSelect={(suggestion) => {
+              set("supplier_name", suggestion.supplierName);
+              setSupplierSuggestionsDismissed(true);
+            }}
+            style={{ marginTop: 8 }}
+          />
 
           {/* ── Category — auto-fills when item name matches ── */}
           <Text style={[styles.fieldLabel, { color: colors.tabBarInactive, marginTop: 14 }]}>
