@@ -18,12 +18,23 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useInventory } from "../../context/InventoryContext";
+import { useInventory, InventoryProvider } from "../../context/InventoryContext";
+import { MenuProvider } from "../../context/MenuContext";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../hooks/useTheme";
 import { hasPermission, PERMISSIONS } from "../../utils/permissions";
 
 export default function ManageReasonsScreen() {
+  return (
+    <MenuProvider>
+      <InventoryProvider>
+        <ManageReasonsScreenContent />
+      </InventoryProvider>
+    </MenuProvider>
+  );
+}
+
+function ManageReasonsScreenContent() {
   const { stockReasons, reasonsLoading, createReason, updateReason, deleteReason } = useInventory();
   const { permissions } = useAuth();
   const { colors } = useTheme();
