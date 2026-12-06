@@ -171,7 +171,7 @@ export default function BusinessLogo({ size = 160, style }) {
           return;
         }
         result = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ImagePicker.MediaTypeOptions ? ImagePicker.MediaTypeOptions.Images : ["images"],
+          mediaTypes: ["images"],
           allowsEditing: true,
           aspect: [1, 1],
           quality: 0.8,
@@ -259,13 +259,24 @@ export default function BusinessLogo({ size = 160, style }) {
         style={styles.touchable}
       >
         {hasCustomLogo ? (
-          <Image
-            source={{ uri: business.logo }}
-            style={[styles.image, { borderRadius: size / 5 }]}
-            contentFit="contain"
-            transition={300}
-            cachePolicy="disk"
-          />
+          <View
+            style={[
+              styles.logoTile,
+              {
+                backgroundColor: colors.background,
+                borderRadius: size / 5,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Image
+              source={{ uri: business.logo }}
+              style={[styles.image, { borderRadius: size / 6 }]}
+              contentFit="contain"
+              transition={300}
+              cachePolicy="disk"
+            />
+          </View>
         ) : (
           <View
             style={[
@@ -310,9 +321,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  logoTile: {
+    width: "100%",
+    height: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 6,
+  },
   image: {
-    width: "80%",
-    height: "80%",
+    width: "100%",
+    height: "100%",
   },
   avatarContainer: {
     width: "100%",
