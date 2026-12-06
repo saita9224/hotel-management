@@ -474,6 +474,28 @@ export const rejectReconciliationService = async (reconciliationId, notes) => {
 // STOCK MOVEMENT REASONS
 // ======================================================
 
+const normalizeReasonProduct = (rp) => ({
+  id:           rp.id,
+  product_id:   rp.productId ?? rp.product_id,
+  product_name: rp.productName ?? rp.product_name ?? "",
+  unit:         rp.unit ?? "",
+  quantity:     Number(rp.quantity ?? 0),
+});
+
+const normalizeReasonProductsInput = (products) => {
+  if (!Array.isArray(products)) return undefined;
+  return products
+    .map((p) => {
+      const productId = p.product_id ?? p.productId;
+      if (productId == null) return null;
+      return {
+        productId: String(productId),
+        quantity:  Number(p.quantity),
+      };
+    })
+    .filter((p) => p && Number.isFinite(p.quantity) && p.quantity > 0);
+};
+
 const normalizeReason = (r) => ({
   id:                    r.id,
   code:                  r.code,
@@ -486,6 +508,7 @@ const normalizeReason = (r) => ({
   verificationPermission: r.verificationPermission || null,
   category:              r.category || null,
   consumptionType:       r.consumptionType || null,
+  reason_products:       (r.reasonProducts ?? r.reason_products ?? []).map(normalizeReasonProduct),
   sortOrder:             Number(r.sortOrder ?? 0),
   isSystem:              r.isSystem ?? false,
   isActive:              r.isActive ?? true,
@@ -497,6 +520,13 @@ const REASON_FIELDS = `
   id code name appliesToIn appliesToOut requiresExpense
   isSaleRelated requiresVerification verificationPermission
   category consumptionType sortOrder isSystem isActive
+  reasonProducts {
+    id
+    productId
+    productName
+    unit
+    quantity
+  }
   createdAt updatedAt
 `;
 
@@ -529,6 +559,7 @@ export const fetchStockMovementReason = async (id) => {
 };
 
 export const createStockMovementReasonService = async (input) => {
+  const reasonProducts = normalizeReasonProductsInput(input.reasonProducts ?? input.reason_products);
   const data = await graphqlRequest(
     `
     mutation($input: CreateStockMovementReasonInput!) {
@@ -548,7 +579,8 @@ export const createStockMovementReasonService = async (input) => {
         requiresVerification:  input.requiresVerification ?? false,
         verificationPermission: input.verificationPermission || null,
         category:              input.category || null,
-        consumptionType:       input.consumptionType || null,
+        consumptionType:       input.consumptionType || undefined,
+        reasonProducts,
         sortOrder:             input.sortOrder ?? 0,
       },
     }
@@ -557,6 +589,7 @@ export const createStockMovementReasonService = async (input) => {
 };
 
 export const updateStockMovementReasonService = async (id, input) => {
+  const reasonProducts = normalizeReasonProductsInput(input.reasonProducts ?? input.reason_products);
   const data = await graphqlRequest(
     `
     mutation($id: ID!, $input: UpdateStockMovementReasonInput!) {
@@ -577,6 +610,7 @@ export const updateStockMovementReasonService = async (id, input) => {
         verificationPermission: input.verificationPermission,
         category:              input.category,
         consumptionType:       input.consumptionType,
+        reasonProducts,
         sortOrder:             input.sortOrder,
         isActive:              input.isActive,
       },

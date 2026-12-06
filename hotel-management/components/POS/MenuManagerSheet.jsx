@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useTheme } from "../../hooks/useTheme";
 import { useMenu } from "../../context/MenuContext";
+import { useInventory } from "../../context/InventoryContext";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission, PERMISSIONS } from "../../utils/permissions";
 import EmojiPicker from "./EmojiPicker";
@@ -128,6 +129,89 @@ function CategoryPicker({ selected, onSelect, categories, colors }) {
             }
           </TouchableOpacity>
         </View>
+      )}
+    </View>
+  );
+}
+
+
+// ── STOCK REASON PICKER ───────────────────────────────────
+// Selects an OUT stock movement reason for menu-item stock deduction.
+
+function StockReasonPicker({ selected, onSelect, colors }) {
+  const { getReasonsForDirection, reasonsLoading } = useInventory();
+  const reasons = getReasonsForDirection("OUT") ?? [];
+  const selectedId = selected?.id != null ? String(selected.id) : null;
+
+  const options = [...reasons];
+  if (selected && selectedId && !options.some((r) => String(r.id) === selectedId)) {
+    options.unshift(selected);
+  }
+
+  const isSelected = (reason) =>
+    selectedId != null && String(reason.id) === selectedId;
+
+  const reasonSubtext = (reason) => {
+    const code = reason.code || "";
+    const type = reason.consumptionType ?? reason.consumption_type ?? "";
+    return [code, type].filter(Boolean).join(" · ");
+  };
+
+  return (
+    <View>
+      <View style={styles.reasonPickerRow}>
+        <TouchableOpacity
+          style={[
+            styles.reasonChip,
+            {
+              backgroundColor: selectedId == null ? colors.accent : colors.card,
+              borderColor: selectedId == null ? colors.accent : colors.border,
+            },
+          ]}
+          onPress={() => onSelect(null)}
+          activeOpacity={0.75}
+        >
+          <Text style={[styles.reasonChipText, { color: selectedId == null ? "#fff" : colors.text }]}>
+            None
+          </Text>
+        </TouchableOpacity>
+
+        {reasonsLoading ? (
+          <ActivityIndicator color={colors.accent} size="small" style={{ marginVertical: 8 }} />
+        ) : (
+          options.map((reason) => {
+            const active = isSelected(reason);
+            return (
+              <TouchableOpacity
+                key={reason.id}
+                style={[
+                  styles.reasonChip,
+                  {
+                    backgroundColor: active ? colors.accent : colors.card,
+                    borderColor: active ? colors.accent : colors.border,
+                  },
+                ]}
+                onPress={() => onSelect(reason)}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.reasonChipText, { color: active ? "#fff" : colors.text }]}>
+                  {reason.name || reason.code || `Reason ${reason.id}`}
+                </Text>
+                {reasonSubtext(reason) ? (
+                  <Text style={[styles.reasonChipSub, { color: active ? "#ffffffcc" : colors.tabBarInactive }]}>
+                    {reasonSubtext(reason)}
+                  </Text>
+                ) : null}
+              </TouchableOpacity>
+            );
+          })
+        )}
+      </View>
+
+      {!reasonsLoading && options.length === 0 && (
+        <Text style={[styles.reasonHint, { color: colors.tabBarInactive }]}>
+          No OUT stock reasons available. Ask a manager to enable inventory.stock.view.
+        </Text>
       )}
     </View>
   );
@@ -276,6 +360,7 @@ function AddItemForm({ onDone, categories, colors }) {
   const [price, setPrice]       = useState("");
   const [category, setCategory] = useState("other");
   const [isPinned, setIsPinned] = useState(false);
+  const [stockReason, setStockReason] = useState(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [saving, setSaving]     = useState(false);
 
@@ -294,6 +379,7 @@ function AddItemForm({ onDone, categories, colors }) {
         price:     value,
         category,
         is_pinned: isPinned,
+        stock_reason_id: stockReason?.id ?? null,
       });
       onDone();
     } catch (err) {
@@ -356,6 +442,13 @@ function AddItemForm({ onDone, categories, colors }) {
         colors={colors}
       />
 
+      {/* Stock reason */}
+      <Text style={[styles.label, { color: colors.tabBarInactive }]}>Stock reason (optional)</Text>
+      <StockReasonPicker selected={stockReason} onSelect={setStockReason} colors={colors} />
+      <Text style={[styles.reasonHint, { color: colors.tabBarInactive }]}>
+        Used to deduct inventory when this item is sold.
+      </Text>
+
       {/* Pin toggle */}
       <View style={[styles.switchRow, { marginTop: 14 }]}>
         <Text style={{ color: colors.text, fontSize: 14 }}>Pin to frequent items</Text>
@@ -394,6 +487,9 @@ function MenuItemRow({ item, categories, colors, onOpenRecipe, canManageMenu }) 
   const [price, setPrice]           = useState(String(item.price));
   const [category, setCategory]     = useState(item.category ?? "other");
   const [isPinned, setIsPinned]     = useState(item.is_pinned);
+  const [stockReason, setStockReason] = useState(
+    item.stock_reason ?? (item.stock_reason_id ? { id: item.stock_reason_id } : null)
+  );
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [saving, setSaving]         = useState(false);
 
@@ -422,13 +518,25 @@ function MenuItemRow({ item, categories, colors, onOpenRecipe, canManageMenu }) 
 
     try {
       setSaving(true);
-      await updateMenuItem({
+      const payload = {
         item_id:   item.id,
         emoji,
         price:     value,
         category,
         is_pinned: isPinned,
-      });
+      };
+
+      const currentReasonId = item.stock_reason_id ?? item.stock_reason?.id ?? null;
+      const nextReasonId = stockReason?.id ?? null;
+      if (String(nextReasonId ?? "") !== String(currentReasonId ?? "")) {
+        if (nextReasonId == null) {
+          payload.clear_stock_reason = true;
+        } else {
+          payload.stock_reason_id = nextReasonId;
+        }
+      }
+
+      await updateMenuItem(payload);
       setEditing(false);
     } catch (err) {
       Alert.alert("Error", err?.message || "Failed to update item.");
@@ -443,6 +551,7 @@ function MenuItemRow({ item, categories, colors, onOpenRecipe, canManageMenu }) 
     setPrice(String(item.price));
     setCategory(item.category ?? "other");
     setIsPinned(item.is_pinned);
+    setStockReason(item.stock_reason ?? (item.stock_reason_id ? { id: item.stock_reason_id } : null));
     setShowEmojiPicker(false);
     setEditing(false);
   };
@@ -492,6 +601,15 @@ function MenuItemRow({ item, categories, colors, onOpenRecipe, canManageMenu }) 
           categories={categories}
           colors={colors}
         />
+
+        {/* Stock reason */}
+        <Text style={[styles.label, { color: colors.tabBarInactive }]}>Stock reason (optional)</Text>
+        <StockReasonPicker selected={stockReason} onSelect={setStockReason} colors={colors} />
+        {item.is_recipe && stockReason && (
+          <Text style={[styles.reasonHint, { color: colors.tabBarInactive }]}>
+            This recipe&apos;s ingredients will be consumed by reason {stockReason.name || stockReason.code || ""}.
+          </Text>
+        )}
 
         {/* Pin toggle */}
         <View style={[styles.switchRow, { marginTop: 14 }]}>
@@ -557,6 +675,13 @@ function MenuItemRow({ item, categories, colors, onOpenRecipe, canManageMenu }) 
             <View style={[styles.categoryBadge, { backgroundColor: colors.border }]}>
               <Text style={{ color: colors.tabBarInactive, fontSize: 10, fontWeight: "600" }}>
                 📦 inv
+              </Text>
+            </View>
+          )}
+          {(item.stock_reason || item.stock_reason_id) && (
+            <View style={[styles.categoryBadge, { backgroundColor: "#5856D620" }]}>
+              <Text style={{ color: "#5856D6", fontSize: 10, fontWeight: "700" }}>
+                {item.stock_reason?.code || item.stock_reason?.name || "reason"}
               </Text>
             </View>
           )}
@@ -857,4 +982,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+
+  // Stock reason picker
+  reasonPickerRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 4 },
+  reasonChip: {
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: "center",
+  },
+  reasonChipText: { fontSize: 12, fontWeight: "700" },
+  reasonChipSub: { fontSize: 10, fontWeight: "600", marginTop: 1 },
+  reasonHint: { fontSize: 11, marginTop: 6, marginBottom: 4 },
 });

@@ -24,6 +24,200 @@ import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../hooks/useTheme";
 import { hasPermission, PERMISSIONS } from "../../utils/permissions";
 
+// ── Reason product BOM editor ─────────────────────────────
+
+function ReasonProductRow({ product, onQuantityChange, onRemove, colors }) {
+  const [qtyText, setQtyText] = useState(String(product.quantity));
+
+  useEffect(() => {
+    setQtyText(String(product.quantity));
+  }, [product.quantity]);
+
+  const handleQtyChange = (text) => {
+    setQtyText(text);
+    const num = parseFloat(text);
+    onQuantityChange(product.product_id, isNaN(num) ? 0 : num);
+  };
+
+  return (
+    <View style={[styles.reasonProductRow, { borderBottomColor: colors.border }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: colors.text, fontWeight: "600", fontSize: 14 }}>
+          {product.product_name}
+        </Text>
+        <Text style={{ color: colors.tabBarInactive, fontSize: 12, marginTop: 2 }}>
+          {product.unit || "units"} · base units per sale
+        </Text>
+      </View>
+      <View style={styles.qtyInputWrap}>
+        <TextInput
+          style={[styles.qtyInput, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+          placeholder="0.000"
+          placeholderTextColor={colors.tabBarInactive}
+          keyboardType="decimal-pad"
+          value={qtyText}
+          onChangeText={handleQtyChange}
+          selectTextOnFocus
+        />
+        <Text style={{ color: colors.tabBarInactive, fontSize: 11, marginLeft: 4 }}>
+          {product.unit || ""}
+        </Text>
+      </View>
+      <TouchableOpacity onPress={() => onRemove(product.product_id)} style={styles.removeBtn}>
+        <Ionicons name="close-circle" size={20} color="#FF453A" />
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+function ReasonProductPicker({ onSelect, onClose, colors }) {
+  const { searchProducts } = useInventory();
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(async () => {
+      if (!query.trim()) {
+        setResults([]);
+        return;
+      }
+      setSearching(true);
+      try {
+        const data = await searchProducts(query);
+        setResults(data);
+      } catch {
+        setResults([]);
+      } finally {
+        setSearching(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, searchProducts]);
+
+  return (
+    <View style={[styles.pickerBox, { borderColor: colors.border, backgroundColor: colors.background }]}>
+      <View style={styles.pickerHeader}>
+        <Ionicons name="search-outline" size={16} color={colors.tabBarInactive} />
+        <TextInput
+          style={[styles.pickerInput, { color: colors.text }]}
+          placeholder="Search products..."
+          placeholderTextColor={colors.tabBarInactive}
+          value={query}
+          onChangeText={setQuery}
+          autoFocus
+        />
+        <TouchableOpacity onPress={onClose}>
+          <Ionicons name="close" size={18} color={colors.tabBarInactive} />
+        </TouchableOpacity>
+      </View>
+
+      {searching && <ActivityIndicator color={colors.accent} style={{ marginVertical: 12 }} />}
+
+      <ScrollView style={{ maxHeight: 200 }} showsVerticalScrollIndicator={false}>
+        {results.map((product) => (
+          <TouchableOpacity
+            key={product.id}
+            style={[styles.pickerResult, { borderBottomColor: colors.border }]}
+            onPress={() => onSelect(product)}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontWeight: "600", fontSize: 14 }}>
+                {product.name}
+              </Text>
+              <Text style={{ color: colors.tabBarInactive, fontSize: 12, marginTop: 2 }}>
+                {product.unit || "units"} · Stock: {product.current_stock ?? 0}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        ))}
+        {!searching && query.trim() && results.length === 0 && (
+          <Text style={{ color: colors.tabBarInactive, textAlign: "center", paddingVertical: 16, fontSize: 13 }}>
+            No products found
+          </Text>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+function ReasonProductsEditor({ products, onChange, colors }) {
+  const [showPicker, setShowPicker] = useState(false);
+
+  const handleAddProduct = (product) => {
+    if (products.some((p) => String(p.product_id) === String(product.id))) {
+      Alert.alert("Duplicate", "This product is already in the list.");
+      return;
+    }
+    onChange([
+      ...products,
+      {
+        product_id:   product.id,
+        product_name: product.name,
+        unit:         product.unit || "",
+        quantity:     1,
+      },
+    ]);
+    setShowPicker(false);
+  };
+
+  const handleQuantityChange = (productId, quantity) => {
+    onChange(
+      products.map((p) =>
+        String(p.product_id) === String(productId) ? { ...p, quantity } : p
+      )
+    );
+  };
+
+  const handleRemove = (productId) => {
+    onChange(products.filter((p) => String(p.product_id) !== String(productId)));
+  };
+
+  return (
+    <View>
+      {products.map((product) => (
+        <ReasonProductRow
+          key={product.product_id}
+          product={product}
+          onQuantityChange={handleQuantityChange}
+          onRemove={handleRemove}
+          colors={colors}
+        />
+      ))}
+
+      {products.length === 0 && (
+        <Text style={{ color: colors.tabBarInactive, fontSize: 13, marginBottom: 8 }}>
+          No products added.
+        </Text>
+      )}
+
+      <TouchableOpacity
+        style={[styles.addProductBtn, { borderColor: colors.border }]}
+        onPress={() => setShowPicker((v) => !v)}
+      >
+        <Ionicons name={showPicker ? "remove-circle-outline" : "add-circle-outline"} size={16} color={colors.accent} />
+        <Text style={{ color: colors.accent, fontWeight: "600", fontSize: 13, marginLeft: 6 }}>
+          {showPicker ? "Close product search" : "Add product"}
+        </Text>
+      </TouchableOpacity>
+
+      {showPicker && (
+        <ReasonProductPicker
+          onSelect={handleAddProduct}
+          onClose={() => setShowPicker(false)}
+          colors={colors}
+        />
+      )}
+    </View>
+  );
+}
+
+const CONSUMPTION_TYPES = [
+  { key: "DIRECT", label: "Direct", hint: "Consume the products below per sale." },
+  { key: "RECIPE", label: "Recipe", hint: "Consume linked recipe items' ingredients." },
+  { key: "MIXED",  label: "Mixed",  hint: "Consume products below plus linked recipes." },
+];
+
 export default function ManageReasonsScreen() {
   return (
     <MenuProvider>
@@ -53,7 +247,8 @@ function ManageReasonsScreenContent() {
     requiresVerification: false,
     verificationPermission: "",
     category: "",
-    consumptionType: "",
+    consumptionType: "MIXED",
+    reason_products: [],
     sortOrder: 0,
     isActive: true,
   });
@@ -79,7 +274,8 @@ function ManageReasonsScreenContent() {
       requiresVerification: false,
       verificationPermission: "",
       category: "",
-      consumptionType: "",
+      consumptionType: "MIXED",
+      reason_products: [],
       sortOrder: 0,
       isActive: true,
     });
@@ -103,7 +299,8 @@ function ManageReasonsScreenContent() {
       requiresVerification: reason.requiresVerification,
       verificationPermission: reason.verificationPermission || "",
       category: reason.category || "",
-      consumptionType: reason.consumptionType || "",
+      consumptionType: reason.consumptionType || "MIXED",
+      reason_products: reason.reason_products ?? [],
       sortOrder: reason.sortOrder,
       isActive: reason.isActive,
     });
@@ -117,6 +314,10 @@ function ManageReasonsScreenContent() {
     }
     if (!form.appliesToIn && !form.appliesToOut) {
       Alert.alert("Validation", "Reason must apply to at least one direction (IN or OUT).");
+      return;
+    }
+    if ((form.reason_products ?? []).some((p) => !(Number(p.quantity) > 0))) {
+      Alert.alert("Validation", "Each consumed product needs a quantity greater than 0.");
       return;
     }
 
@@ -216,9 +417,12 @@ function ManageReasonsScreenContent() {
           Category: {reason.category}
         </Text>
       )}
-      {reason.consumptionType && (
+      <Text style={[styles.reasonCategory, { color: colors.tabBarInactive }]}>
+        Consumption: {reason.consumptionType || "MIXED"}
+      </Text>
+      {(reason.reason_products?.length ?? 0) > 0 && (
         <Text style={[styles.reasonCategory, { color: colors.tabBarInactive }]}>
-          Consumption: {reason.consumptionType}
+          Products: {reason.reason_products.length}
         </Text>
       )}
 
@@ -398,13 +602,41 @@ function ManageReasonsScreenContent() {
               />
 
               {/* Consumption Type */}
-              <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Consumption Type (optional)</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
-                value={form.consumptionType}
-                onChangeText={(v) => setForm({ ...form, consumptionType: v })}
-                placeholder="e.g. Direct, Indirect"
-                placeholderTextColor={colors.tabBarInactive}
+              <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Consumption Type</Text>
+              <View style={styles.consumptionRow}>
+                {CONSUMPTION_TYPES.map((type) => {
+                  const active = form.consumptionType === type.key;
+                  return (
+                    <TouchableOpacity
+                      key={type.key}
+                      style={[
+                        styles.consumptionChip,
+                        {
+                          borderColor: active ? colors.accent : colors.border,
+                          backgroundColor: active ? colors.accent + "18" : colors.background,
+                        },
+                      ]}
+                      onPress={() => setForm({ ...form, consumptionType: type.key })}
+                    >
+                      <Text style={{ color: active ? colors.accent : colors.text, fontWeight: "700", fontSize: 13 }}>
+                        {type.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={[styles.consumptionHint, { color: colors.tabBarInactive }]}>
+                {CONSUMPTION_TYPES.find((t) => t.key === form.consumptionType)?.hint}
+              </Text>
+
+              {/* Consumed products */}
+              <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>
+                Consumed products (base units per sale)
+              </Text>
+              <ReasonProductsEditor
+                products={form.reason_products}
+                onChange={(reason_products) => setForm({ ...form, reason_products })}
+                colors={colors}
               />
 
               {/* Sort Order */}
@@ -574,5 +806,76 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: "center",
     borderWidth: 1,
+  },
+  consumptionRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 6,
+  },
+  consumptionChip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: "center",
+  },
+  consumptionHint: {
+    fontSize: 12,
+    marginBottom: 8,
+  },
+  reasonProductRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  qtyInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginLeft: 8,
+  },
+  qtyInput: {
+    width: 76,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    textAlign: "right",
+  },
+  removeBtn: {
+    marginLeft: 8,
+    padding: 4,
+  },
+  addProductBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginTop: 8,
+  },
+  pickerBox: {
+    borderWidth: 1,
+    borderRadius: 10,
+    marginTop: 8,
+    padding: 10,
+  },
+  pickerHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 8,
+  },
+  pickerInput: {
+    flex: 1,
+    fontSize: 14,
+    paddingVertical: 6,
+  },
+  pickerResult: {
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
 });

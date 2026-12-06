@@ -13,6 +13,18 @@ const normalizeMenuItemIngredient = (ing) => ({
   quantity:     Number(ing.quantity ?? 0),
 });
 
+const normalizeStockReason = (r) => {
+  if (!r) return null;
+  return {
+    id:              r.id,
+    code:            r.code ?? null,
+    name:            r.name ?? null,
+    consumption_type: r.consumptionType ?? r.consumption_type ?? null,
+    applies_to_out:  r.appliesToOut ?? r.applies_to_out ?? false,
+    is_active:       r.isActive ?? r.is_active ?? true,
+  };
+};
+
 const normalizeMenuItem = (m) => ({
   id:            m.id,
   name:          m.name,
@@ -23,6 +35,8 @@ const normalizeMenuItem = (m) => ({
   category:      m.category ?? "other",   // ← was missing; caused the crash
   has_inventory: m.hasInventory,
   product_id:    m.productId ?? null,
+  stock_reason_id: m.stockReasonId ?? m.stock_reason_id ?? null,
+  stock_reason:  normalizeStockReason(m.stockReason ?? m.stock_reason ?? null),
   order_count:   m.orderCount ?? 0,
   is_recipe:     m.isRecipe ?? false,
   recipe_cost:   m.recipeCost != null ? Number(m.recipeCost) : null,
@@ -53,6 +67,15 @@ const MENU_ITEM_FIELDS = `
   category
   hasInventory
   productId
+  stockReasonId
+  stockReason {
+    id
+    code
+    name
+    consumptionType
+    appliesToOut
+    isActive
+  }
   isRecipe
   recipeCost
   ingredients {
@@ -145,6 +168,7 @@ export const createMenuItemService = async ({
   category   = "other",   // ← new
   is_pinned  = false,
   product_id = null,
+  stock_reason_id = null,
 }) => {
   const data = await graphqlRequest(
     `mutation($input: CreateMenuItemInput!) {
@@ -160,6 +184,7 @@ export const createMenuItemService = async ({
         category,                          // ← new
         isPinned:  is_pinned,
         productId: product_id ? String(product_id) : null,
+        ...(stock_reason_id != null ? { stockReasonId: String(stock_reason_id) } : {}),
       },
     }
   );
@@ -188,24 +213,33 @@ export const updateMenuItemService = async ({
   category     = null,   // ← new
   is_pinned    = null,
   is_available = null,
+  stock_reason_id = undefined,
+  clear_stock_reason = false,
 }) => {
+  const input = {
+    itemId:      String(item_id),
+    name,
+    emoji,
+    price:       price !== null ? Number(price) : null,
+    category,                          // ← new
+    isPinned:    is_pinned,
+    isAvailable: is_available,
+  };
+
+  if (clear_stock_reason === true) {
+    input.clearStockReason = true;
+    input.stockReasonId = null;
+  } else if (stock_reason_id !== undefined) {
+    input.stockReasonId = stock_reason_id === null ? null : String(stock_reason_id);
+  }
+
   const data = await graphqlRequest(
     `mutation($input: UpdateMenuItemInput!) {
       updateMenuItem(input: $input) {
         ${MENU_ITEM_FIELDS}
       }
     }`,
-    {
-      input: {
-        itemId:      String(item_id),
-        name,
-        emoji,
-        price:       price !== null ? Number(price) : null,
-        category,                          // ← new
-        isPinned:    is_pinned,
-        isAvailable: is_available,
-      },
-    }
+    { input }
   );
   return normalizeMenuItem(data.updateMenuItem);
 };
