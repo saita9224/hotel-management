@@ -2,19 +2,10 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
-import { useNetworkStatus } from "./useNetworkStatus";
-import {
-  fetchPnLFromApi,
-  fetchBalanceFromApi,
-  fetchAgingFromApi,
-  saveFinanceCache,
-  calculateLocalFinanceData,
-  FinancePermissionError,
-} from "../services/financeService";
+import { calculateLocalFinanceData } from "../services/financeService";
 
 export function useFinance(startDate, endDate, dataVersion = 0) {
   const { permissions = [], roles = [] } = useAuth();
-  const { isConnected } = useNetworkStatus();
 
   const [pnl, setPnL] = useState(null);
   const [balance, setBalance] = useState(null);
@@ -60,9 +51,7 @@ export function useFinance(startDate, endDate, dataVersion = 0) {
     setError(null);
     setPermissionDenied(false);
 
-    const asOfDate = endDate;
-
-    // 1. Local-first: compute from WatermelonDB (kept fresh by sync pulls
+    // Local-first: compute from WatermelonDB (kept fresh by sync pulls
     //    and local writes via dataVersion invalidation).
     try {
       const local = await calculateLocalFinanceData(startDate, endDate);
@@ -78,36 +67,8 @@ export function useFinance(startDate, endDate, dataVersion = 0) {
       return;
     }
 
-    // 2. When online, hit the API in the background: enforces the
-    //    FINANCE_VIEW permission server-side and warms the local cache.
-    //    Displayed values remain the local computation.
-    if (isConnected !== false) {
-      try {
-        const [pnlRes, balanceRes, agingRes] = await Promise.all([
-          fetchPnLFromApi(startDate, endDate),
-          fetchBalanceFromApi(asOfDate),
-          fetchAgingFromApi(),
-        ]);
-        saveFinanceCache({
-          pnl: pnlRes,
-          balance: balanceRes,
-          aging: agingRes,
-          startDate,
-          endDate,
-          asOfDate,
-        }).catch((e) => console.warn("Failed to update WatermelonDB finance cache:", e));
-      } catch (err) {
-        if (err instanceof FinancePermissionError || err.status === 403) {
-          setPermissionDenied(true);
-          setError("You do not have the FINANCE_VIEW permission to view financial statements.");
-        } else {
-          console.warn("Background finance API refresh failed:", err.message);
-        }
-      }
-    }
-
     setLoading(false);
-  }, [startDate, endDate, isConnected, hasFinancePermission, dataVersion]);
+  }, [startDate, endDate, hasFinancePermission, dataVersion]);
 
   useEffect(() => {
     loadData();

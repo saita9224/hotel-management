@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -36,6 +37,8 @@ export default function ForgotPasswordScreen() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [restored, setRestored] = useState(false);
+  const [businessChoices, setBusinessChoices] = useState([]);
+  const [showChoiceModal, setShowChoiceModal] = useState(false);
 
   // Restore in-progress reset state so leaving the app (e.g. to check
   // email for the PIN) doesn't lose the form.
@@ -93,9 +96,31 @@ export default function ForgotPasswordScreen() {
     if (password !== confirmation) { setError("The passwords do not match."); return; }
     setBusy(true); setError("");
     try {
-      await resetPassword(email, normalizedPin, password);
+      const result = await resetPassword(email, normalizedPin, password);
+      if (result?.requiresChoice) {
+        setBusinessChoices(result.choices || []);
+        setShowChoiceModal(true);
+        return;
+      }
       await clearResetState();
       // RouteGuard observes the session and takes the user through the normal PIN setup/unlock flow.
+    } catch (err) {
+      setError(err?.message || "Could not reset your password. Check the PIN or request a new one.");
+    } finally { setBusy(false); }
+  };
+
+  const handleChooseBusiness = async (schemaName) => {
+    setShowChoiceModal(false);
+    setBusy(true); setError("");
+    try {
+      const result = await resetPassword(email, pin.trim(), password, schemaName);
+      if (result?.requiresChoice) {
+        setBusinessChoices(result.choices || []);
+        setShowChoiceModal(true);
+        return;
+      }
+      await clearResetState();
+      // RouteGuard handles navigation from here.
     } catch (err) {
       setError(err?.message || "Could not reset your password. Check the PIN or request a new one.");
     } finally { setBusy(false); }
@@ -246,6 +271,48 @@ export default function ForgotPasswordScreen() {
           </TouchableOpacity>
         )}
       </ScrollView>
+
+      <Modal
+        visible={showChoiceModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowChoiceModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: colors.card }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
+              Which business?
+            </Text>
+            <Text style={[styles.modalSubtitle, { color: colors.tabBarInactive }]}>
+              This email is used in more than one business. Choose which password to reset.
+            </Text>
+
+            {businessChoices.map((choice) => (
+              <TouchableOpacity
+                key={choice.schemaName}
+                style={[styles.choiceButton, { borderColor: colors.border }]}
+                onPress={() => handleChooseBusiness(choice.schemaName)}
+                disabled={busy}
+              >
+                <Text style={[styles.choiceText, { color: colors.text }]}>
+                  {choice.businessName}
+                </Text>
+                <Ionicons name="chevron-forward" size={18} color={colors.tabBarInactive} />
+              </TouchableOpacity>
+            ))}
+
+            <TouchableOpacity
+              style={styles.modalCancel}
+              onPress={() => setShowChoiceModal(false)}
+              disabled={busy}
+            >
+              <Text style={[styles.modalCancelText, { color: colors.tabBarInactive }]}>
+                Cancel
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -275,4 +342,45 @@ const styles = StyleSheet.create({
   buttonText: { color: "#fff", fontSize: 16, fontWeight: "600" },
   resend: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 14 },
   resendText: { fontSize: 15, fontWeight: "600" },
+  modalOverlay: {
+    flex:            1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent:  "center",
+    alignItems:      "center",
+    padding:         24,
+  },
+  modalCard: {
+    width:        "100%",
+    borderRadius: 14,
+    padding:      20,
+  },
+  modalTitle: {
+    fontSize:     20,
+    fontWeight:   "700",
+    marginBottom: 6,
+  },
+  modalSubtitle: {
+    fontSize:     14,
+    lineHeight:   19,
+    marginBottom: 18,
+  },
+  choiceButton: {
+    flexDirection:     "row",
+    alignItems:        "center",
+    justifyContent:    "space-between",
+    paddingVertical:   14,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+  },
+  choiceText: {
+    fontSize:   16,
+    fontWeight: "500",
+  },
+  modalCancel: {
+    alignItems: "center",
+    paddingTop: 16,
+  },
+  modalCancelText: {
+    fontSize: 15,
+  },
 });

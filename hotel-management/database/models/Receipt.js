@@ -17,6 +17,8 @@ export class ReceiptModel extends Model {
   @field('status') status;
   @field('table_note') tableNote;
   @date('submitted_at') submittedAt;
+  @date('refunded_at') refundedAt;
+  @field('cogs') cogs;
   @field('created_by') createdBy;
   @date('created_at') createdAt;
   @date('updated_at') updatedAt;

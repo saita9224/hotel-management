@@ -45,6 +45,10 @@ export const ReceiptRepository = {
         record.submittedAt = receiptData.submitted_at
           ? new Date(receiptData.submitted_at).getTime()
           : null;
+        record.refundedAt = receiptData.refunded_at != null
+          ? new Date(receiptData.refunded_at).getTime()
+          : null;
+        record.cogs = receiptData.cogs != null ? Number(receiptData.cogs) : null;
         record.createdBy = receiptData.created_by || receiptData.createdBy || null;
         record.createdAt = receiptData.created_at
           ? new Date(receiptData.created_at).getTime()
@@ -68,6 +72,13 @@ export const ReceiptRepository = {
         if (updates.submitted_at !== undefined || updates.submittedAt !== undefined) {
           const v = updates.submitted_at ?? updates.submittedAt;
           record.submittedAt = v ? new Date(v).getTime() : null;
+        }
+        if (updates.refunded_at !== undefined || updates.refundedAt !== undefined) {
+          const v = updates.refunded_at ?? updates.refundedAt;
+          record.refundedAt = v ? new Date(v).getTime() : null;
+        }
+        if (updates.cogs !== undefined) {
+          record.cogs = updates.cogs != null ? Number(updates.cogs) : null;
         }
         if (updates.created_by !== undefined || updates.createdBy !== undefined) {
           record.createdBy = updates.created_by ?? updates.createdBy ?? null;

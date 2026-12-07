@@ -74,6 +74,31 @@ const LOGOUT_MUTATION = `
   }
 `;
 
+const RESET_PASSWORD_MUTATION = `
+  mutation ResetPassword($email: String!, $pin: String!, $newPassword: String!, $schemaName: String) {
+    resetPassword(email: $email, pin: $pin, newPassword: $newPassword, schemaName: $schemaName) {
+      __typename
+      ... on ResetPasswordPayload {
+        token
+        refreshToken
+        userId
+        name
+        email
+        roles
+        permissions
+        schemaName
+      }
+      ... on PasswordResetChoicePayload {
+        message
+        choices {
+          schemaName
+          businessName
+        }
+      }
+    }
+  }
+`;
+
 const LOGIN_WITH_BUSINESS_MUTATION = `
   mutation LoginWithBusiness($email: String!, $password: String!, $schemaName: String!) {
     loginWithBusiness(email: $email, password: $password, schemaName: $schemaName) {
@@ -351,19 +376,26 @@ export function AuthProvider({ children }) {
     return data.requestPasswordReset;
   };
 
-  const resetPassword = async (email, pin, newPassword) => {
-    const data = await publicRequest(`
-      mutation ResetPassword($email: String!, $pin: String!, $newPassword: String!) {
-        resetPassword(email: $email, pin: $pin, newPassword: $newPassword) {
-          token refreshToken userId name email
-          roles permissions schemaName
-        }
-      }
-    `, { email, pin, newPassword });
+  const resetPassword = async (email, pin, newPassword, schemaName = null) => {
+    const data = await publicRequest(RESET_PASSWORD_MUTATION, {
+      email,
+      pin,
+      newPassword,
+      schemaName,
+    });
 
     const result = data.resetPassword;
+
+    if (result.__typename === "PasswordResetChoicePayload") {
+      return {
+        requiresChoice: true,
+        message: result.message,
+        choices: result.choices,
+      };
+    }
+
     await applySession(result);
-    return result;
+    return { requiresChoice: false, ...result };
   };
 
   const markEmailVerified = async () => {

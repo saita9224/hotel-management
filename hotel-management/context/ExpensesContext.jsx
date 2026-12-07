@@ -206,7 +206,7 @@ export const ExpensesProvider = ({ children }) => {
         created_at: new Date().toISOString(),
         supplier_name: input.supplier_name || "",
       };
-      
+
       // Store in local database
       await ExpenseRepository.create({
         id: clientId,
@@ -227,13 +227,13 @@ export const ExpensesProvider = ({ children }) => {
     }
     try {
       const result = await createExpenseService(input);
-      
+
       // Store in local database
       await ExpenseRepository.create({
         ...result.expense,
         synced: true,
       });
-      
+
       await loadExpenses();
       return result;
     } catch (error) {

@@ -1,5 +1,6 @@
 // services/syncService.js
 
+import { Q } from "@nozbe/watermelondb";
 import { graphqlRequest } from "../lib/graphql";
 import { SyncQueue } from "../database/syncQueue";
 import { uploadBusinessLogo } from "./businessService";
@@ -308,6 +309,36 @@ async function applyDeletedRows(table, ids = []) {
 
 // ── Per-table appliers ────────────────────────────────────────────────
 
+// Returns true if the product has local stock impact that the server
+// doesn't know about yet: pending/failed stock mutations in the queue,
+// or unsynced POS sale deductions (order_items with synced=false).
+// In that case the server-sent current_stock would regress the local
+// balance, so applyProducts keeps the local value instead.
+async function hasPendingStockImpact(productId) {
+  if (productId == null) return false;
+  const pid = String(productId);
+  try {
+    const queueItems = await database
+      .get("mutation_queue")
+      .query(Q.where("status", Q.oneOf(["PENDING", "FAILED"])))
+      .fetch();
+    for (const q of queueItems) {
+      if (!["ADD_STOCK", "REMOVE_STOCK", "ADD_STOCK_FROM_EXPENSE"].includes(q.mutationType)) continue;
+      try {
+        const payload = JSON.parse(q.payload);
+        if (String(payload.product_id) === pid) return true;
+      } catch {}
+    }
+    const unsyncedItems = await database
+      .get("order_items")
+      .query(Q.where("product_id", pid), Q.where("synced", false))
+      .fetch();
+    return unsyncedItems.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function applyProducts(changes) {
   const t = changes.products;
   if (!t) return;
@@ -317,12 +348,20 @@ async function applyProducts(changes) {
       const pendingLocal = !existing && p.client_id
         ? await ProductRepository.findById(p.client_id)
         : null;
+      // Guard: don't let the server balance clobber local stock that
+      // already reflects offline deductions not yet pushed.
+      const pendingStock = await hasPendingStockImpact(p.id)
+        || (pendingLocal ? await hasPendingStockImpact(pendingLocal.id) : false);
+      const serverStock = Number(p.current_stock ?? 0);
+      const safeStock = pendingStock
+        ? (existing?.current_stock ?? pendingLocal?.current_stock ?? serverStock)
+        : serverStock;
       if (existing) {
         await ProductRepository.update(p.id, {
           name: p.name,
           category_id: p.category_id,
           unit: p.unit,
-          current_stock: Number(p.current_stock ?? existing.current_stock),
+          current_stock: safeStock,
           auto_deduct_on_sale: p.auto_deduct_on_sale,
           cost_per_unit: p.cost_per_unit !== undefined
             ? (p.cost_per_unit != null ? Number(p.cost_per_unit) : null)
@@ -338,7 +377,7 @@ async function applyProducts(changes) {
           name: p.name,
           category_id: p.category_id,
           unit: p.unit,
-          current_stock: Number(p.current_stock ?? pendingLocal?.current_stock ?? 0),
+          current_stock: safeStock,
           auto_deduct_on_sale: p.auto_deduct_on_sale,
           cost_per_unit: p.cost_per_unit != null ? Number(p.cost_per_unit) : null,
           reorder_level: p.reorder_level != null ? Number(p.reorder_level) : null,
@@ -477,6 +516,8 @@ async function applyReceipts(changes) {
         status: r.status,
         table_note: r.table_note ?? "",
         submitted_at: toMs(r.submitted_at),
+        refunded_at: r.refunded_at != null ? toMs(r.refunded_at) : undefined,
+        cogs: r.cogs != null ? Number(r.cogs) : undefined,
         created_at: toMs(r.created_at),
         synced: true,
       };

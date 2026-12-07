@@ -334,6 +334,18 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    {
+      toVersion: 9,
+      steps: [
+        addColumns({
+          table: 'receipts',
+          columns: [
+            { name: 'refunded_at', type: 'number', isOptional: true },
+            { name: 'cogs',        type: 'number', isOptional: true },
+          ],
+        }),
+      ],
+    },
   ],
 });
 

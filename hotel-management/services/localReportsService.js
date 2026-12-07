@@ -1,7 +1,22 @@
 // services/localReportsService.js
 // Local-first report calculations from WatermelonDB.
 // Replicates backend reports/queries.py semantics exactly where the
-// local schema allows; deviations are noted inline.
+// local schema allows.
+//
+// Known divergences from the backend (accepted):
+// - Day buckets use device-local dates; backend uses server-local dates.
+// - supplier_name / employee_name are denormalized snapshots — a rename
+//   on the server won't propagate until the row itself is re-synced
+//   (expense/employee deltas are effectively create-only).
+// - net_revenue = total_revenue - refund_total mixes periods (revenue
+//   excludes REFUNDED receipts by status, refunds counted by refund
+//   date) — identical quirk on the backend.
+// - Attendance on_leave counts calendar days incl. weekends — same as
+//   backend.
+// - Stock current_stock is a locally maintained balance (includes
+//   offline deductions); backend derives it from the movement ledger.
+//   applyProducts guards against server overwrites while local stock
+//   mutations are pending.
 
 import { database } from "../database";
 
@@ -73,8 +88,10 @@ export async function localSalesReport(startDate, endDate) {
     const status = r.status;
 
     if (status === "REFUNDED") {
-      // refunded_at is not stored locally; updated_at is set on refund.
-      const refundedAt = toMs(r.updatedAt);
+      // Prefer the synced refunded_at; fall back to updated_at for rows
+      // synced before the column existed (updated_at is auto_now, so it
+      // can drift if the receipt is touched again later).
+      const refundedAt = toMs(r.refundedAt) ?? toMs(r.updatedAt);
       if (inRange(refundedAt, startMs, endMs)) {
         refundTotal += num(r.total);
       }
@@ -514,6 +531,97 @@ export async function localAttendanceReport(year, month) {
   });
 
   return { year, month, per_employee: perEmployee };
+}
+
+// ── CASH POSITION REPORT ──────────────────────────────────────────────
+// Parity: reports/queries.py cash_position_report, period mode
+// (no pos_session_id filter). Sessions opened in range; payments/movements
+// filtered by created_at/occurred_at in range; salary cash out excludes
+// payments already recorded as cash_movements. Local deviation: movement
+// method null is treated as CASH (unsynced rows may lack method).
+
+export async function localCashPositionReport(startDate, endDate) {
+  const [startMs, endMs] = rangeBounds(startDate, endDate);
+  const inRange = (ms) => ms != null && ms >= startMs && ms < endMs;
+
+  const [sessions, receipts, payments, movements, salaryPayments] = await Promise.all([
+    fetchAll("pos_sessions"),
+    fetchReceipts(),
+    fetchAll("payments"),
+    fetchAll("cash_movements"),
+    fetchAll("salary_payments"),
+  ]);
+
+  const receiptById = new Map(receipts.map((r) => [String(r.id), r]));
+  const receiptStatusCash = new Set(["PAID", "CREDIT", "OPEN", "REFUNDED"]);
+
+  const periodSessions = sessions.filter((s) => inRange(toMs(s.openedAt)));
+  const openingCash = periodSessions.reduce((sum, s) => sum + num(s.openingCash), 0);
+  const closedSessions = periodSessions.filter((s) => s.closedAt != null && s.closingCash != null);
+  const closingCash = closedSessions.length
+    ? closedSessions.reduce((sum, s) => sum + num(s.closingCash), 0)
+    : null;
+
+  let cashSales = 0;
+  for (const p of payments) {
+    if (String(p.method || "").toUpperCase() !== "CASH") continue;
+    const receipt = receiptById.get(String(p.receiptId));
+    if (!receipt || !receiptStatusCash.has(receipt.status)) continue;
+    if (!inRange(toMs(p.createdAt))) continue;
+    cashSales += num(p.amount);
+  }
+
+  const isCashMethod = (m) => {
+    const method = m.method != null ? String(m.method).toUpperCase() : "CASH";
+    return method === "CASH";
+  };
+  const movementTime = (m) => toMs(m.occurredAt) ?? toMs(m.createdAt);
+
+  let cashInMovements = 0;
+  let cashOutMovements = 0;
+  const linkedSalaryPaymentIds = new Set();
+  const outByCategory = new Map();
+
+  for (const m of movements) {
+    if (!isCashMethod(m)) continue;
+    if (!inRange(movementTime(m))) continue;
+    const amt = num(m.amount);
+    const dir = String(m.direction || "").toUpperCase();
+    if (dir === "IN") {
+      cashInMovements += amt;
+    } else {
+      cashOutMovements += amt;
+      const cat = m.category || "UNCATEGORIZED";
+      const b = outByCategory.get(cat) || { category: cat, total: 0, count: 0 };
+      b.total += amt;
+      b.count += 1;
+      outByCategory.set(cat, b);
+    }
+    if (m.salaryPaymentId) linkedSalaryPaymentIds.add(String(m.salaryPaymentId));
+  }
+
+  let salaryCashOut = 0;
+  for (const sp of salaryPayments) {
+    if (String(sp.paymentMethod || "").toUpperCase() !== "CASH") continue;
+    if (linkedSalaryPaymentIds.has(String(sp.id))) continue;
+    if (!inRange(toMs(sp.paidAt))) continue;
+    salaryCashOut += num(sp.amount);
+  }
+
+  const expectedCash = openingCash + cashSales + cashInMovements - cashOutMovements - salaryCashOut;
+  const variance = closingCash != null ? closingCash - expectedCash : null;
+
+  return {
+    opening_cash: openingCash,
+    cash_sales: cashSales,
+    cash_in_movements: cashInMovements,
+    cash_out_movements: cashOutMovements,
+    salary_cash_out: salaryCashOut,
+    expected_cash: expectedCash,
+    closing_cash: closingCash,
+    variance,
+    out_by_category: [...outByCategory.values()].sort((a, b) => b.total - a.total),
+  };
 }
 
 // ── CREDIT EXPOSURE REPORT ────────────────────────────────────────────

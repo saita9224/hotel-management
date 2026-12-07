@@ -30,6 +30,7 @@ const SUB_TABS = [
   { key: "pnl", label: "Profit & Loss", icon: "trending-up-outline" },
   { key: "balance", label: "Balance Sheet", icon: "scale-outline" },
   { key: "aging", label: "Aging / Debts", icon: "time-outline" },
+  { key: "cash", label: "Cash Position", icon: "cash-outline" },
 ];
 
 export default function FinanceReportTab({ startDate, endDate }) {
@@ -40,12 +41,21 @@ export default function FinanceReportTab({ startDate, endDate }) {
   const creditReport = reportsContext?.creditReport;
   const loadCreditReport = reportsContext?.loadCreditReport;
   const dataVersion = reportsContext?.dataVersion;
+  const cashPositionReport = reportsContext?.cashPositionReport;
+  const cashPositionLoading = reportsContext?.cashPositionLoading;
+  const loadCashPositionReport = reportsContext?.loadCashPositionReport;
 
   React.useEffect(() => {
     if (subTab === "aging" && loadCreditReport) {
       loadCreditReport();
     }
   }, [subTab, loadCreditReport, dataVersion]);
+
+  React.useEffect(() => {
+    if (subTab === "cash" && loadCashPositionReport && startDate && endDate) {
+      loadCashPositionReport(startDate, endDate);
+    }
+  }, [subTab, loadCashPositionReport, startDate, endDate, dataVersion]);
 
   const {
     pnl,
@@ -437,6 +447,95 @@ export default function FinanceReportTab({ startDate, endDate }) {
     );
   };
 
+  const renderCashPanel = () => {
+    if (cashPositionLoading) {
+      return <ActivityIndicator color={colors.accent} style={{ marginTop: 40 }} />;
+    }
+    const cp = cashPositionReport;
+    if (!cp) {
+      return (
+        <Text style={{ color: colors.tabBarInactive, textAlign: "center", marginTop: 40 }}>
+          No cash position data for this period.
+        </Text>
+      );
+    }
+    const rows = [
+      { label: "Opening Cash (sessions)", value: cp.opening_cash, color: colors.text },
+      { label: "Cash Sales", value: cp.cash_sales, color: "#30D158" },
+      { label: "Cash In (movements)", value: cp.cash_in_movements, color: "#30D158" },
+      { label: "Cash Out (movements)", value: -cp.cash_out_movements, color: "#FF453A" },
+      { label: "Salary Cash Paid", value: -cp.salary_cash_out, color: "#FF453A" },
+    ];
+    return (
+      <View>
+        <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.sectionHeaderRow}>
+            <Ionicons name="cash-outline" size={18} color={colors.accent} />
+            <Text style={[styles.sectionTitle, { color: colors.text, marginLeft: 6 }]}>
+              Cash Position — {startDate} → {endDate}
+            </Text>
+          </View>
+          {rows.map((r) => (
+            <View key={r.label} style={styles.tableRow}>
+              <Text style={[styles.tableLabel, { color: colors.text }]}>{r.label}</Text>
+              <Text style={[styles.tableValue, { color: r.color, fontWeight: "600" }]}>
+                KES {formatKES(r.value)}
+              </Text>
+            </View>
+          ))}
+          <View style={[styles.tableRow, styles.dividerRow]}>
+            <Text style={[styles.tableLabelBold, { color: colors.text }]}>Expected Cash</Text>
+            <Text style={[styles.tableValue, { color: colors.accent, fontWeight: "700" }]}>
+              KES {formatKES(cp.expected_cash)}
+            </Text>
+          </View>
+          {cp.closing_cash != null && (
+            <View style={styles.tableRow}>
+              <Text style={[styles.tableLabel, { color: colors.text }]}>Closing Cash (sessions)</Text>
+              <Text style={[styles.tableValue, { color: colors.text, fontWeight: "600" }]}>
+                KES {formatKES(cp.closing_cash)}
+              </Text>
+            </View>
+          )}
+          {cp.variance != null && (
+            <View style={styles.tableRow}>
+              <Text style={[styles.tableLabel, { color: colors.text }]}>Variance</Text>
+              <Text
+                style={[
+                  styles.tableValue,
+                  { color: cp.variance < 0 ? "#FF453A" : "#30D158", fontWeight: "700" },
+                ]}
+              >
+                KES {formatKES(cp.variance)}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {cp.out_by_category?.length > 0 && (
+          <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.sectionHeaderRow}>
+              <Ionicons name="exit-outline" size={18} color="#FF453A" />
+              <Text style={[styles.sectionTitle, { color: colors.text, marginLeft: 6 }]}>
+                Cash Out by Category
+              </Text>
+            </View>
+            {cp.out_by_category.map((c) => (
+              <View key={c.category} style={styles.tableRow}>
+                <Text style={[styles.tableLabel, { color: colors.text }]}>
+                  {c.category} ({c.count})
+                </Text>
+                <Text style={[styles.tableValue, { color: colors.text, fontWeight: "600" }]}>
+                  KES {formatKES(c.total)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
+    );
+  };
+
   return (
     <ScrollView
       showsVerticalScrollIndicator={false}
@@ -480,6 +579,7 @@ export default function FinanceReportTab({ startDate, endDate }) {
       {subTab === "pnl" && renderPnLPanel()}
       {subTab === "balance" && renderBalancePanel()}
       {subTab === "aging" && renderAgingPanel()}
+      {subTab === "cash" && renderCashPanel()}
     </ScrollView>
   );
 }

@@ -2,7 +2,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 8, // v8: products cost_per_unit/reorder_level + employees email/phone/is_active + employee_contracts table
+  version: 9, // v9: receipts refunded_at/cogs (backend sync parity); v8: products cost_per_unit/reorder_level + employees email/phone/is_active + employee_contracts table
 
   tables: [
     tableSchema({
@@ -33,6 +33,8 @@ export default appSchema({
         { name: 'status', type: 'string' }, // OPEN, PENDING, PAID, CREDIT
         { name: 'table_note', type: 'string', isOptional: true },
         { name: 'submitted_at', type: 'number', isOptional: true },
+        { name: 'refunded_at', type: 'number', isOptional: true },
+        { name: 'cogs', type: 'number', isOptional: true },
         { name: 'created_by', type: 'string', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },

@@ -89,7 +89,7 @@ export default function VerifyEmailScreen() {
       </Text>
       <Text style={[styles.subtitle, { color: colors.tabBarInactive }]}>
         Enter the 6-digit PIN sent to your email address when your account was created.
-        The PIN does not expire.
+        The PIN expires 30 minutes after it is sent.
       </Text>
 
       <TextInput

@@ -18,6 +18,7 @@ import {
   localPayrollReport,
   localAttendanceReport,
   localCreditExposure,
+  localCashPositionReport,
 } from "../services/localReportsService";
 
 const ReportsContext = createContext();
@@ -33,6 +34,7 @@ export const ReportsProvider = ({ children }) => {
   const [payrollReport,     setPayrollReport]     = useState(null);
   const [attendanceReport,  setAttendanceReport]  = useState(null);
   const [creditReport,      setCreditReport]      = useState(null);
+  const [cashPositionReport, setCashPositionReport] = useState(null);
 
   // ── Loading state per report ────────────────────────
   const [salesLoading,      setSalesLoading]      = useState(false);
@@ -42,6 +44,7 @@ export const ReportsProvider = ({ children }) => {
   const [payrollLoading,    setPayrollLoading]    = useState(false);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [creditLoading,     setCreditLoading]     = useState(false);
+  const [cashPositionLoading, setCashPositionLoading] = useState(false);
 
   // Bumped whenever any table backing a report changes (local writes or
   // sync pulls). Report tabs include this in their fetch effect deps.
@@ -55,7 +58,7 @@ export const ReportsProvider = ({ children }) => {
         "expenses", "expense_payments", "products", "stock_movements",
         "salary_records", "salary_payments",
         "attendance", "leave_requests", "employees", "employee_contracts",
-        "credit_accounts",
+        "credit_accounts", "pos_sessions", "cash_movements", "menu_items",
       ],
       () => {
         clearTimeout(debounceRef.current);
@@ -167,6 +170,19 @@ export const ReportsProvider = ({ children }) => {
     }
   };
 
+  const loadCashPositionReport = async (startDate, endDate) => {
+    try {
+      setCashPositionLoading(true);
+      const data = await localCashPositionReport(startDate, endDate);
+      setCashPositionReport(data);
+    } catch (err) {
+      ("Cash Position Report Error:", err);
+      throw err;
+    } finally {
+      setCashPositionLoading(false);
+    }
+  };
+
 
   // ======================================================
   // CONTEXT VALUE
@@ -181,6 +197,7 @@ export const ReportsProvider = ({ children }) => {
     payrollReport,
     attendanceReport,
     creditReport,
+    cashPositionReport,
 
     // Loading
     salesLoading,
@@ -190,6 +207,7 @@ export const ReportsProvider = ({ children }) => {
     payrollLoading,
     attendanceLoading,
     creditLoading,
+    cashPositionLoading,
 
     // Invalidation
     dataVersion,
@@ -202,6 +220,7 @@ export const ReportsProvider = ({ children }) => {
     loadPayrollReport,
     loadAttendanceReport,
     loadCreditReport,
+    loadCashPositionReport,
   }), [
     salesReport,
     productReport,
@@ -210,6 +229,7 @@ export const ReportsProvider = ({ children }) => {
     payrollReport,
     attendanceReport,
     creditReport,
+    cashPositionReport,
     salesLoading,
     productLoading,
     expenseLoading,
@@ -217,6 +237,7 @@ export const ReportsProvider = ({ children }) => {
     payrollLoading,
     attendanceLoading,
     creditLoading,
+    cashPositionLoading,
     dataVersion,
   ]);
 

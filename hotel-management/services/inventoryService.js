@@ -592,15 +592,15 @@ export const updateStockMovementReasonService = async (id, input) => {
   const reasonProducts = normalizeReasonProductsInput(input.reasonProducts ?? input.reason_products);
   const data = await graphqlRequest(
     `
-    mutation($id: ID!, $input: UpdateStockMovementReasonInput!) {
-      updateStockMovementReason(id: $id, input: $input) {
+    mutation($input: UpdateStockMovementReasonInput!) {
+      updateStockMovementReason(input: $input) {
         ${REASON_FIELDS}
       }
     }
   `,
     {
-      id,
       input: {
+        reasonId:             String(id),
         name:                  input.name,
         appliesToIn:           input.appliesToIn,
         appliesToOut:          input.appliesToOut,
@@ -622,11 +622,11 @@ export const updateStockMovementReasonService = async (id, input) => {
 export const deleteStockMovementReasonService = async (id) => {
   await graphqlRequest(
     `
-    mutation($id: ID!) {
-      deleteStockMovementReason(id: $id)
+    mutation($reasonId: ID!) {
+      deleteStockMovementReason(reasonId: $reasonId)
     }
   `,
-    { id }
+    { reasonId: String(id) }
   );
   return true;
 };
@@ -641,16 +641,18 @@ export const deleteStockMovementReasonService = async (id) => {
 export const updateProductReorderLevelService = async (productId, reorderLevel) => {
   const data = await graphqlRequest(
     `
-    mutation($productId: ID!, $reorderLevel: Float) {
-      updateProductReorderLevel(productId: $productId, reorderLevel: $reorderLevel) {
+    mutation($input: UpdateProductReorderLevelInput!) {
+      updateProductReorderLevel(input: $input) {
         id
         reorderLevel
       }
     }
   `,
     {
-      productId:    String(productId),
-      reorderLevel: reorderLevel != null ? Number(reorderLevel) : null,
+      input: {
+        productId:    String(productId),
+        reorderLevel: reorderLevel != null ? Number(reorderLevel) : null,
+      },
     }
   );
   const result = data?.updateProductReorderLevel;
