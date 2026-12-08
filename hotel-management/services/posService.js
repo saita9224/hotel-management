@@ -19,6 +19,7 @@ const normalizeSession = (s) => ({
 
 const normalizeReceipt = (r) => ({
   id:             r.id,
+  client_id:      r.clientId ?? null,
   receipt_number: r.receiptNumber,
   subtotal:       Number(r.subtotal ?? 0),
   discount:       Number(r.discount ?? 0),
@@ -36,6 +37,7 @@ const normalizeReceipt = (r) => ({
 
 const normalizeOrder = (o) => ({
   id:          o.id,
+  client_id:   o.clientId ?? null,
   is_saved:    o.isSaved,
   is_refunded: o.isRefunded,
   created_at:  o.createdAt,
@@ -45,6 +47,7 @@ const normalizeOrder = (o) => ({
 
 const normalizeOrderItem = (i) => ({
   id:                   i.id,
+  client_id:            i.clientId ?? null,
   product_id:           i.productId,
   product_name:         i.productName,
   quantity:             Number(i.quantity ?? 0),
@@ -53,6 +56,7 @@ const normalizeOrderItem = (i) => ({
   line_total:           Number(i.lineTotal ?? 0),
   price_overridden:     i.priceOverridden,
   price_override_reason: i.priceOverrideReason ?? null,
+  menu_item_id:         i.menuItemId ?? null,
 });
 
 const normalizePayment = (p) => ({
@@ -77,6 +81,7 @@ const normalizeCredit = (c) => ({
 
 const RECEIPT_FIELDS = `
   id
+  clientId
   receiptNumber
   subtotal
   discount
@@ -89,11 +94,13 @@ const RECEIPT_FIELDS = `
   createdBy { id name }
   orders {
     id
+    clientId
     isSaved
     isRefunded
     createdAt
     items {
       id
+      clientId
       productId
       productName
       quantity
@@ -102,6 +109,7 @@ const RECEIPT_FIELDS = `
       lineTotal
       priceOverridden
       priceOverrideReason
+      menuItemId
     }
   }
   payments {
@@ -123,6 +131,37 @@ const RECEIPT_FIELDS = `
     settledBy  { id name }
   }
 `;
+
+const normalizeCashMovement = (m) => ({
+  id:             m.id,
+  client_id:      m.clientId ?? null,
+  pos_session_id: m.posSessionId ?? null,
+  direction:      m.direction,
+  category:       m.category,
+  amount:         Number(m.amount ?? 0),
+  method:         m.method ?? null,
+  reference:      m.reference ?? null,
+  notes:          m.notes ?? null,
+  receipt_id:     m.receiptId ?? null,
+  occurred_at:    m.occurredAt ?? null,
+  recorded_by:    m.recordedBy ?? null,
+});
+
+const normalizeCashPosition = (r) => ({
+  opening_cash:      Number(r.openingCash ?? 0),
+  cash_sales:        Number(r.cashSales ?? 0),
+  cash_in_movements: Number(r.cashInMovements ?? 0),
+  cash_out_movements: Number(r.cashOutMovements ?? 0),
+  salary_cash_out:   Number(r.salaryCashOut ?? 0),
+  expected_cash:     Number(r.expectedCash ?? 0),
+  closing_cash:      Number(r.closingCash ?? 0),
+  // variance = closing_cash - expected_cash (positive = overage)
+  variance:          Number(r.variance ?? 0),
+  out_by_category:   (r.outByCategory ?? []).map((c) => ({
+    category: c.category,
+    amount:   Number(c.amount ?? 0),
+  })),
+});
 
 const CREDIT_FIELDS = `
   id
@@ -364,6 +403,42 @@ export const submitOrderService = async (receiptId) => {
   return fetchReceiptById(receiptId);
 };
 
+export const submitPosOrderService = async ({
+  sessionId = null,
+  receiptId = null,
+  discount = 0,
+  tableNote = "",
+  clientId = null,
+  orderClientId = null,
+  items = [],
+}) => {
+  const data = await graphqlRequest(
+    `mutation($input: SubmitPosOrderInput!) {
+      submitPosOrder(input: $input) { ${RECEIPT_FIELDS} }
+    }`,
+    {
+      input: {
+        sessionId: sessionId ? String(sessionId) : null,
+        receiptId: receiptId ? String(receiptId) : null,
+        discount: Number(discount ?? 0),
+        tableNote: tableNote ?? "",
+        clientId: clientId ?? null,
+        orderClientId: orderClientId ?? null,
+        items: (items ?? []).map((item) => ({
+          clientId: item.clientId ?? item.client_id ?? null,
+          productId: item.productId ?? item.product_id ?? null,
+          menuItemId: item.menuItemId ?? item.menu_item_id ?? null,
+          quantity: Number(item.quantity ?? 0),
+          finalPrice: item.finalPrice ?? item.final_price ?? null,
+          priceOverrideReason:
+            item.priceOverrideReason ?? item.price_override_reason ?? null,
+        })),
+      },
+    }
+  );
+  return normalizeReceipt(data.submitPosOrder);
+};
+
 
 // ======================================================
 // RECALL ORDER
@@ -386,7 +461,7 @@ export const recallOrderService = async (receiptId) => {
 // PAYMENT
 // ======================================================
 
-export const acceptPaymentService = async ({ receipt_id, amount, method }) => {
+export const acceptPaymentService = async ({ receipt_id, amount, method, clientId = null }) => {
   const data = await graphqlRequest(
     `mutation($input: AcceptPaymentInput!) {
       acceptPayment(input: $input) {
@@ -399,6 +474,7 @@ export const acceptPaymentService = async ({ receipt_id, amount, method }) => {
         receiptId: String(receipt_id),
         amount:    Number(amount),
         method,
+        clientId:  clientId ?? null,
       },
     }
   );
@@ -415,6 +491,7 @@ export const createCreditService = async ({
   customer_name,
   customer_phone = null,
   due_date,
+  clientId = null,
 }) => {
   const data = await graphqlRequest(
     `mutation($input: CreateCreditInput!) {
@@ -426,6 +503,7 @@ export const createCreditService = async ({
         customerName:  customer_name,
         customerPhone: customer_phone,
         dueDate:       due_date,
+        clientId:      clientId ?? null,
       },
     }
   );
@@ -437,7 +515,7 @@ export const createCreditService = async ({
 // SETTLE CREDIT
 // ======================================================
 
-export const settleCreditService = async ({ credit_id, amount, method }) => {
+export const settleCreditService = async ({ credit_id, amount, method, clientId = null }) => {
   const data = await graphqlRequest(
     `mutation($input: SettleCreditInput!) {
       settleCredit(input: $input) {
@@ -450,6 +528,7 @@ export const settleCreditService = async ({ credit_id, amount, method }) => {
         creditId: String(credit_id),
         amount:   Number(amount),
         method,
+        clientId: clientId ?? null,
       },
     }
   );
@@ -476,7 +555,7 @@ export const fetchUnsettledCredits = async (overdueOnly = false) => {
 // REFUND
 // ======================================================
 
-export const refundReceiptService = async ({ receipt_id, reason, restock_inventory = false }) => {
+export const refundReceiptService = async ({ receipt_id, reason, restock_inventory = false, refund_method = null }) => {
   await graphqlRequest(
     `mutation($input: RefundReceiptInput!) {
       refundReceipt(input: $input) {
@@ -488,8 +567,108 @@ export const refundReceiptService = async ({ receipt_id, reason, restock_invento
         receiptId: String(receipt_id),
         reason,
         restockInventory: Boolean(restock_inventory),
+        refundMethod: refund_method ?? null,
       },
     }
   );
   return fetchReceiptById(receipt_id);
+};
+
+
+// ======================================================
+// CASH MOVEMENTS (cash-in / cash-out ledger)
+// ======================================================
+
+export const recordCashMovementService = async ({
+  direction,
+  category,
+  amount,
+  method = "CASH",
+  pos_session_id = null,
+  reference = null,
+  notes = null,
+  clientId = null,
+}) => {
+  const data = await graphqlRequest(
+    `mutation($input: CashMovementInput!) {
+      recordCashMovement(input: $input) {
+        id clientId direction category amount method
+        reference notes occurredAt posSessionId receiptId
+        recordedBy { id name }
+      }
+    }`,
+    {
+      input: {
+        direction:     direction,
+        category:      category,
+        amount:        Number(amount),
+        method:        method ?? "CASH",
+        posSessionId:  pos_session_id ? String(pos_session_id) : null,
+        reference:     reference ?? null,
+        notes:         notes ?? "",
+        clientId:      clientId ?? null,
+      },
+    }
+  );
+  return normalizeCashMovement(data.recordCashMovement);
+};
+
+export const fetchCashMovements = async ({
+  posSessionId = null,
+  direction = null,
+  category = null,
+  limit = 100,
+  offset = 0,
+} = {}) => {
+  const data = await graphqlRequest(
+    `query($posSessionId: ID, $direction: String, $category: String, $limit: Int, $offset: Int) {
+      cashMovements(posSessionId: $posSessionId, direction: $direction, category: $category, limit: $limit, offset: $offset) {
+        id clientId direction category amount method
+        reference notes occurredAt posSessionId receiptId
+        recordedBy { id name }
+      }
+    }`,
+    {
+      posSessionId: posSessionId ? String(posSessionId) : null,
+      direction:    direction ?? null,
+      category:     category ?? null,
+      limit:        Number(limit),
+      offset:       Number(offset),
+    }
+  );
+  return (data?.cashMovements ?? []).map(normalizeCashMovement);
+};
+
+
+// ======================================================
+// CASH POSITION REPORT (cash-up / end-of-day)
+// Requires reports.view_cash permission.
+// ======================================================
+
+export const fetchCashPositionReport = async ({
+  startDate = null,
+  endDate = null,
+  posSessionId = null,
+} = {}) => {
+  const data = await graphqlRequest(
+    `query($startDate: Date, $endDate: Date, $posSessionId: ID) {
+      cashPositionReport(startDate: $startDate, endDate: $endDate, posSessionId: $posSessionId) {
+        openingCash
+        cashSales
+        cashInMovements
+        cashOutMovements
+        salaryCashOut
+        expectedCash
+        closingCash
+        variance
+        outByCategory { category amount }
+      }
+    }`,
+    {
+      startDate:    startDate ?? null,
+      endDate:      endDate ?? null,
+      posSessionId: posSessionId ? String(posSessionId) : null,
+    }
+  );
+  return data?.cashPositionReport ? normalizeCashPosition(data.cashPositionReport) : null;
 };

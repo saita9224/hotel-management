@@ -43,6 +43,7 @@ const priorityMap = {
   ADD_MENU_ORDER_ITEM: 3,
   RECORD_CASH_MOVEMENT: 3,
   SUBMIT_ORDER: 4,
+  SUBMIT_POS_ORDER: 4,
   RECALL_ORDER: 4,
   ACCEPT_PAYMENT: 5,
   CREATE_CREDIT: 5,
@@ -769,6 +770,92 @@ async function applyStockMovements(changes) {
   }
 }
 
+async function applyStockMovementReasons(changes) {
+  const t = changes.stock_movement_reasons;
+  if (!t) return;
+  const collection = database.get("stock_movement_reasons");
+
+  const toRecord = (r) => ({
+    code:                  r.code,
+    name:                  r.name,
+    appliesToIn:           Boolean(r.applies_to_in),
+    appliesToOut:          Boolean(r.applies_to_out),
+    requiresExpense:       Boolean(r.requires_expense),
+    isSaleRelated:         Boolean(r.is_sale_related),
+    requiresVerification:  Boolean(r.requires_verification),
+    verificationPermission: r.verification_permission ?? null,
+    category:              r.category ?? null,
+    consumptionType:       r.consumption_type ?? null,
+    reasonProducts:        JSON.stringify(r.reason_products || []),
+    sortOrder:             Number(r.sort_order ?? 0),
+    isSystem:              Boolean(r.is_system),
+    isActive:              r.is_active !== undefined ? Boolean(r.is_active) : true,
+    clientId:              null,
+    synced:                true,
+    createdAt:             toMs(r.created_at) ?? Date.now(),
+    updatedAt:             toMs(r.updated_at) ?? Date.now(),
+  });
+
+  // Index local pending creates by code for dedupe, and track unsynced
+  // rows so server updates don't clobber local edits.
+  const localRows = await collection.query().fetch();
+  const pendingCreateByCode = new Map();
+  for (const row of localRows) {
+    if (row.synced === false && row.clientId) {
+      pendingCreateByCode.set(String(row.code || "").toUpperCase(), row);
+    }
+  }
+
+  for (const id of t.deleted || []) {
+    try {
+      const rec = await collection.find(String(id)).catch(() => null);
+      if (rec) {
+        await database.write(async () => {
+          await rec.markAsDeleted();
+        });
+      }
+    } catch (e) {
+      console.warn("Failed to apply reason delete:", id, e);
+    }
+  }
+
+  for (const r of [...(t.created || []), ...(t.updated || [])]) {
+    try {
+      const serverId = String(r.id);
+      const codeKey = String(r.code || "").toUpperCase();
+
+      // A pending local create with the same code means this server row is
+      // its synced counterpart — drop the local copy and keep the server row.
+      const pendingDup = pendingCreateByCode.get(codeKey);
+      if (pendingDup && String(pendingDup.id) !== serverId) {
+        await database.write(async () => {
+          await pendingDup.markAsDeleted();
+        });
+      }
+
+      // Never clobber a row with unsynced local edits.
+      const existing = await collection.find(serverId).catch(() => null);
+      if (existing && existing.synced === false) continue;
+
+      const data = toRecord(r);
+      if (existing) {
+        await database.write(async () => {
+          await existing.update((rec) => Object.assign(rec, data));
+        });
+      } else {
+        await database.write(async () => {
+          await collection.create((rec) => {
+            rec._raw.id = serverId;
+            Object.assign(rec, data);
+          });
+        });
+      }
+    } catch (e) {
+      console.warn("Failed to apply stock movement reason delta:", r.id, e);
+    }
+  }
+}
+
 async function applyAttendance(changes) {
   const t = changes.attendance_records;
   if (!t) return;
@@ -955,6 +1042,7 @@ export async function applyServerChanges(changes) {
   await applyExpenses(changes);
   await applyExpensePayments(changes);
   await applyStockMovements(changes);
+  await applyStockMovementReasons(changes);
   await applyAttendance(changes);
   await applyLeaveRequests(changes);
   await applySalaryRecords(changes);

@@ -96,7 +96,6 @@ export default function DeductStockModal({ visible, product, onClose }) {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.overlay}
       >
-        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end" }}>
         <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
 
           {/* Handle */}
@@ -112,6 +111,12 @@ export default function DeductStockModal({ visible, product, onClose }) {
             </TouchableOpacity>
           </View>
 
+          <ScrollView
+            style={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+          >
           {/* Product info */}
           <View style={[styles.infoBox, { backgroundColor: colors.background, borderColor: colors.border }]}>
             <Text style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>
@@ -232,6 +237,7 @@ export default function DeductStockModal({ visible, product, onClose }) {
             returnKeyType="done"
             onSubmitEditing={submit}
           />
+          </ScrollView>
 
           {/* Submit */}
           <TouchableOpacity
@@ -245,7 +251,6 @@ export default function DeductStockModal({ visible, product, onClose }) {
           </TouchableOpacity>
 
         </View>
-        </ScrollView>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -254,6 +259,8 @@ export default function DeductStockModal({ visible, product, onClose }) {
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.4)" },
   sheet: { padding: 20, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, maxHeight: "85%" },
+  scroll: { flexShrink: 1 },
+  scrollContent: { paddingBottom: 4 },
   handleRow: { alignItems: "center", marginBottom: 8 },
   handle: { width: 40, height: 4, borderRadius: 2 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },

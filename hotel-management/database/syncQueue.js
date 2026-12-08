@@ -12,6 +12,7 @@ export const SUPPORTED_MUTATIONS = new Set([
   "ADD_ORDER_ITEM",
   "ADD_MENU_ORDER_ITEM",
   "SUBMIT_ORDER",
+  "SUBMIT_POS_ORDER",
   "ACCEPT_PAYMENT",
   "CREATE_EXPENSE",
   "PAY_BALANCE",
@@ -37,8 +38,8 @@ export const SUPPORTED_MUTATIONS = new Set([
 const MAX_ATTEMPTS = 8;
 
 export const SyncQueue = {
-  async enqueue(mutationType, payload) {
-    const clientId = Crypto.randomUUID();
+  async enqueue(mutationType, payload, options = {}) {
+    const clientId = options.clientId || Crypto.randomUUID();
     const queuedPayload = { ...payload };
     if (mutationType === "CREATE_EXPENSE" && queuedPayload.inventory_action === "CREATE_PRODUCT") {
       queuedPayload.product_client_id = clientId;
@@ -226,5 +227,5 @@ export const SyncQueue = {
 
 // Context providers use this small helper; keep all offline writes on the
 // WatermelonDB queue consumed by services/syncService.js.
-export const enqueueMutation = (mutationType, payload) =>
-  SyncQueue.enqueue(mutationType, payload);
+export const enqueueMutation = (mutationType, payload, options = {}) =>
+  SyncQueue.enqueue(mutationType, payload, options);

@@ -1,6 +1,6 @@
 // components/POS/CloseSessionModal.jsx
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Modal,
   View,
@@ -28,11 +28,32 @@ const formatKES = (v) =>
 
 export default function CloseSessionModal({ visible, onClose }) {
   const { colors } = useTheme();
-  const { session, closeSession, getSummary } = usePOS();
+  const { session, closeSession, getSummary, loadCashPosition } = usePOS();
   const [closingCash, setClosingCash] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [cashPos, setCashPos] = useState(null);
+  const [loadingPosition, setLoadingPosition] = useState(false);
 
   const { totalSales } = getSummary();
+
+  useEffect(() => {
+    if (!visible || !session?.id) {
+      setCashPos(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingPosition(true);
+    loadCashPosition({ posSessionId: session.id })
+      .then((report) => { if (!cancelled) setCashPos(report); })
+      .catch(() => { if (!cancelled) setCashPos(null); })
+      .finally(() => { if (!cancelled) setLoadingPosition(false); });
+    return () => { cancelled = true; };
+  }, [visible, session?.id]);
+
+  const countedCash = Number(closingCash || 0);
+  // variance = closing_cash - expected_cash (positive = overage)
+  const variance = cashPos ? countedCash - Number(cashPos.expected_cash || 0) : null;
+  const hasVariance = variance != null && Math.abs(variance) > 0.005;
 
   const handleCloseModal = () => {
     if (submitting) return;
@@ -105,20 +126,80 @@ export default function CloseSessionModal({ visible, onClose }) {
               </TouchableOpacity>
             </View>
 
-            {/* Session summary */}
+            {/* Cash-up summary */}
             <View style={[styles.summaryBox, { backgroundColor: colors.background, borderColor: colors.border }]}>
-              <View style={styles.summaryRow}>
-                <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Opening Cash</Text>
-                <Text style={{ color: colors.text, fontWeight: "600" }}>
-                  KES {formatKES(session.opening_cash)}
-                </Text>
-              </View>
-              <View style={styles.summaryRow}>
-                <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Total Sales</Text>
-                <Text style={{ color: "#30D158", fontWeight: "600" }}>
-                  KES {formatKES(totalSales)}
-                </Text>
-              </View>
+              {cashPos ? (
+                <>
+                  <View style={styles.summaryRow}>
+                    <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Opening Cash</Text>
+                    <Text style={{ color: colors.text, fontWeight: "600" }}>
+                      KES {formatKES(cashPos.opening_cash)}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Cash Sales</Text>
+                    <Text style={{ color: "#30D158", fontWeight: "600" }}>
+                      KES {formatKES(cashPos.cash_sales)}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Cash In / Out</Text>
+                    <Text style={{ color: colors.text, fontWeight: "600" }}>
+                      +{formatKES(cashPos.cash_in_movements)} / −{formatKES(cashPos.cash_out_movements)}
+                    </Text>
+                  </View>
+                  {cashPos.salary_cash_out > 0 && (
+                    <View style={styles.summaryRow}>
+                      <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Salary Cash Out</Text>
+                      <Text style={{ color: colors.text, fontWeight: "600" }}>
+                        −KES {formatKES(cashPos.salary_cash_out)}
+                      </Text>
+                    </View>
+                  )}
+                  {(cashPos.out_by_category || []).length > 0 && (
+                    <View style={[styles.summaryRow, { flexDirection: "column", alignItems: "flex-start", gap: 4 }]}>
+                      <Text style={{ color: colors.tabBarInactive, fontSize: 12 }}>Cash Out by Category</Text>
+                      {cashPos.out_by_category.map((c) => (
+                        <View key={c.category} style={{ flexDirection: "row", justifyContent: "space-between", width: "100%", paddingLeft: 8 }}>
+                          <Text style={{ color: colors.tabBarInactive, fontSize: 12 }}>{c.category.replace(/_/g, " ")}</Text>
+                          <Text style={{ color: colors.text, fontSize: 12 }}>KES {formatKES(c.amount)}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                  <View style={[styles.summaryRow, { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 }]}>
+                    <Text style={{ color: colors.text, fontWeight: "700", fontSize: 14 }}>Expected Cash</Text>
+                    <Text style={{ color: colors.accent, fontWeight: "700", fontSize: 16 }}>
+                      KES {formatKES(cashPos.expected_cash)}
+                    </Text>
+                  </View>
+                  {cashPos._localEstimate && (
+                    <Text style={{ color: colors.tabBarInactive, fontSize: 11, textAlign: "right" }}>
+                      Estimated locally (no reports.view_cash / offline)
+                    </Text>
+                  )}
+                </>
+              ) : (
+                <>
+                  <View style={styles.summaryRow}>
+                    <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Opening Cash</Text>
+                    <Text style={{ color: colors.text, fontWeight: "600" }}>
+                      KES {formatKES(session.opening_cash)}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Total Sales</Text>
+                    <Text style={{ color: "#30D158", fontWeight: "600" }}>
+                      KES {formatKES(totalSales)}
+                    </Text>
+                  </View>
+                  {loadingPosition && (
+                    <Text style={{ color: colors.tabBarInactive, fontSize: 12 }}>
+                      Loading cash position…
+                    </Text>
+                  )}
+                </>
+              )}
               <View style={styles.summaryRow}>
                 <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Opened At</Text>
                 <Text style={{ color: colors.text, fontSize: 13 }}>
@@ -131,6 +212,26 @@ export default function CloseSessionModal({ visible, onClose }) {
                 </Text>
               </View>
             </View>
+
+            {/* Live variance: counted - expected (positive = overage) */}
+            {cashPos && closingCash !== "" && (
+              <View style={[styles.varianceBox, {
+                borderColor: hasVariance ? "#FF9F0A" : "#30D158",
+                backgroundColor: (hasVariance ? "#FF9F0A" : "#30D158") + "12",
+              }]}>
+                <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>
+                  Variance (counted − expected)
+                </Text>
+                <Text style={{
+                  color: hasVariance ? "#FF9F0A" : "#30D158",
+                  fontWeight: "700",
+                  fontSize: 16,
+                }}>
+                  {variance >= 0 ? "+" : "−"}KES {formatKES(Math.abs(variance))}
+                  {hasVariance ? "  (over/short)" : "  ✓ balanced"}
+                </Text>
+              </View>
+            )}
 
             <Text style={[styles.label, { color: colors.tabBarInactive }]}>Closing Cash Count (KES)</Text>
             <TextInput
@@ -176,6 +277,7 @@ const styles = StyleSheet.create({
   title:             { fontSize: 18, fontWeight: "700" },
   summaryBox:        { borderWidth: 1, borderRadius: 10, padding: 14, marginBottom: 18, gap: 10 },
   summaryRow:        { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  varianceBox:       { borderWidth: 1, borderRadius: 10, padding: 12, marginBottom: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   label:             { fontSize: 13, marginBottom: 6 },
   input:             { borderWidth: 1, borderRadius: 10, padding: 12, fontSize: 15, marginBottom: 20 },
   btn:               { padding: 14, borderRadius: 10, alignItems: "center" },

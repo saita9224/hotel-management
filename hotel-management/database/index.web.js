@@ -346,6 +346,18 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    {
+      toVersion: 10,
+      steps: [
+        addColumns({
+          table: 'stock_movement_reasons',
+          columns: [
+            { name: 'reason_products', type: 'string', isOptional: true },
+            { name: 'client_id',       type: 'string', isOptional: true, isIndexed: true },
+          ],
+        }),
+      ],
+    },
   ],
 });
 
@@ -355,6 +367,9 @@ const adapter = new LokiJSAdapter({
   dbName: "hotel-management",
   useWebWorker: false,
   useIncrementalIndexedDB: true,
+  onSetUpError: (error) => {
+    console.error("WatermelonDB setup failed (migration/schema error):", error);
+  },
 });
 
 export const database = new Database({

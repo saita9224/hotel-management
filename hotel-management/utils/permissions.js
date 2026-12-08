@@ -44,3 +44,19 @@ export const PERMISSIONS = {
   INVENTORY_STOCK_MANAGE_REASONS: "inventory.stock.manage_reasons",
   INVENTORY_STOCK_VERIFY_MOVEMENTS: "inventory.stock.verify_movements",
 };
+
+/**
+ * Generate a verification permission string for a stock movement reason.
+ * Follows the domain.resource.action convention, e.g. reason code "WASTE"
+ * -> "inventory.stock.verify_reason_waste".
+ * @param {string} code - Reason code (e.g., "WASTE", "BREAKAGE")
+ * @returns {string}
+ */
+export const generateReasonPermission = (code) => {
+  const slug = String(code || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return `inventory.stock.verify_reason_${slug || "custom"}`;
+};

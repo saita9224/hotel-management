@@ -13,6 +13,8 @@ import {
   Alert,
   ActivityIndicator,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -22,7 +24,7 @@ import { useInventory, InventoryProvider } from "../../context/InventoryContext"
 import { MenuProvider } from "../../context/MenuContext";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../hooks/useTheme";
-import { hasPermission, PERMISSIONS } from "../../utils/permissions";
+import { hasPermission, PERMISSIONS, generateReasonPermission } from "../../utils/permissions";
 
 // ── Reason product BOM editor ─────────────────────────────
 
@@ -321,12 +323,21 @@ function ManageReasonsScreenContent() {
       return;
     }
 
+    // Auto-generate the verification permission from the reason code so it
+    // always follows the inventory.stock.verify_reason_<code> convention.
+    const payload = {
+      ...form,
+      verificationPermission: form.requiresVerification
+        ? (form.verificationPermission || generateReasonPermission(form.code))
+        : form.verificationPermission,
+    };
+
     try {
       setSaving(true);
       if (editingReason) {
-        await updateReason(editingReason.id, form);
+        await updateReason(editingReason.id, payload);
       } else {
-        await createReason(form);
+        await createReason(payload);
       }
       setModalVisible(false);
       resetForm();
@@ -492,9 +503,15 @@ function ManageReasonsScreenContent() {
       )}
 
       {/* Create/Edit Modal */}
-      <Modal visible={modalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
+      <Modal visible={modalVisible} animationType="slide" transparent onRequestClose={() => { setModalVisible(false); resetForm(); }}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalOverlay}
+        >
+          <View style={[
+            styles.modalContent,
+            { backgroundColor: colors.card, paddingBottom: insets.bottom + 20 },
+          ]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>
                 {editingReason ? "Edit Reason" : "New Reason"}
@@ -504,7 +521,13 @@ function ManageReasonsScreenContent() {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalScroll}>
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.modalScrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="none"
+              showsVerticalScrollIndicator={false}
+            >
               {/* Code */}
               <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Code</Text>
               <TextInput
@@ -580,14 +603,26 @@ function ManageReasonsScreenContent() {
 
               {form.requiresVerification && (
                 <>
-                  <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Verification Permission</Text>
-                  <TextInput
-                    style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
-                    value={form.verificationPermission}
-                    onChangeText={(v) => setForm({ ...form, verificationPermission: v })}
-                    placeholder="e.g. inventory.stock.verify_movements"
-                    placeholderTextColor={colors.tabBarInactive}
-                  />
+                  <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>
+                    Verification Permission
+                  </Text>
+                  <View
+                    style={[
+                      styles.input,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: colors.background,
+                        justifyContent: "center",
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: colors.tabBarInactive, fontSize: 14 }}>
+                      {form.verificationPermission || generateReasonPermission(form.code)}
+                    </Text>
+                  </View>
+                  <Text style={[styles.consumptionHint, { color: colors.tabBarInactive }]}>
+                    Auto-generated from the reason code.
+                  </Text>
                 </>
               )}
 
@@ -687,7 +722,7 @@ function ManageReasonsScreenContent() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -769,7 +804,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     maxHeight: "90%",
-    paddingBottom: 20,
   },
   modalHeader: {
     flexDirection: "row",
@@ -780,7 +814,8 @@ const styles = StyleSheet.create({
     borderBottomColor: "rgba(128,128,128,0.2)",
   },
   modalTitle: { fontSize: 18, fontWeight: "700" },
-  modalScroll: { padding: 20 },
+  modalScroll: { padding: 20, flexShrink: 1 },
+  modalScrollContent: { paddingBottom: 8 },
   fieldLabel: { fontSize: 13, marginBottom: 6, marginTop: 12 },
   input: {
     borderWidth: 1,

@@ -2,7 +2,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 9, // v9: receipts refunded_at/cogs (backend sync parity); v8: products cost_per_unit/reorder_level + employees email/phone/is_active + employee_contracts table
+  version: 10, // v10: stock_movement_reasons reason_products/client_id (offline reason CRUD); v9: receipts refunded_at/cogs
 
   tables: [
     tableSchema({
@@ -395,6 +395,8 @@ export default appSchema({
         { name: 'sort_order',            type: 'number' },
         { name: 'is_system',             type: 'boolean' },
         { name: 'is_active',             type: 'boolean' },
+        { name: 'reason_products',       type: 'string', isOptional: true }, // JSON array of {product_id, product_name, unit, quantity}
+        { name: 'client_id',             type: 'string', isOptional: true, isIndexed: true },
         { name: 'created_at',            type: 'number' },
         { name: 'updated_at',            type: 'number' },
         { name: 'synced',                type: 'boolean' },

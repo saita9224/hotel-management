@@ -14,6 +14,9 @@ import { useOffline } from "./OfflineContext";
 import { enqueueMutation } from "../database/syncQueue";
 import { ProductRepository } from "../database/repositories/productRepository";
 import { CategoryRepository } from "../database/repositories/categoryRepository";
+import { StockMovementReasonRepository } from "../database/repositories/stockMovementReasonRepository";
+import * as Crypto from "expo-crypto";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import {
   fetchProducts,
@@ -211,14 +214,115 @@ export const InventoryProvider = ({ children }) => {
   };
 
   // =====================================================
-  // LOAD STOCK MOVEMENT REASONS
+  // LOAD STOCK MOVEMENT REASONS (local-first)
   // =====================================================
+
+  const PENDING_REASON_DELETES_KEY = "@pending_reason_deletes";
+
+  const refreshReasonState = async () => {
+    const rows = await StockMovementReasonRepository.findAll();
+    setStockReasons(rows);
+    return rows;
+  };
+
+  // Push locally-created/updated/deleted reasons to the server via direct
+  // GraphQL mutations (pushSync has no reason mutation type). Called before
+  // every online refresh so pending work drains as soon as we're back online.
+  const flushPendingReasons = async () => {
+    if (!isOnline) return;
+
+    // Pending deletes (tombstones in AsyncStorage)
+    try {
+      const raw = await AsyncStorage.getItem(PENDING_REASON_DELETES_KEY);
+      const ids = raw ? JSON.parse(raw) : [];
+      if (ids.length) {
+        const remaining = [];
+        for (const id of ids) {
+          try {
+            await deleteStockMovementReasonService(id);
+          } catch (e) {
+            if (isNetworkError(e)) {
+              remaining.push(...ids.slice(ids.indexOf(id)));
+              break;
+            }
+            console.warn("Failed to sync reason delete:", id, e?.message);
+          }
+        }
+        if (remaining.length) {
+          await AsyncStorage.setItem(PENDING_REASON_DELETES_KEY, JSON.stringify(remaining));
+        } else {
+          await AsyncStorage.removeItem(PENDING_REASON_DELETES_KEY);
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to process pending reason deletes:", e);
+    }
+
+    // Pending creates (client_id set) and updates (synced=false, server id)
+    const local = await StockMovementReasonRepository.findAll();
+    for (const r of local.filter((x) => x.synced === false)) {
+      try {
+        const input = reasonToServiceInput(r);
+        if (r.client_id) {
+          const created = await createStockMovementReasonService(input);
+          await StockMovementReasonRepository.remove(r.id);
+          await StockMovementReasonRepository.upsert(created);
+        } else {
+          const updated = await updateStockMovementReasonService(r.id, input);
+          await StockMovementReasonRepository.upsert(updated);
+        }
+      } catch (e) {
+        console.warn("Pending reason sync failed:", r.code, e?.message);
+      }
+    }
+  };
+
+  const reasonToServiceInput = (r) => ({
+    code:                  r.code,
+    name:                  r.name,
+    appliesToIn:           r.appliesToIn,
+    appliesToOut:          r.appliesToOut,
+    requiresExpense:       r.requiresExpense,
+    isSaleRelated:         r.isSaleRelated,
+    requiresVerification:  r.requiresVerification,
+    verificationPermission: r.verificationPermission,
+    category:              r.category,
+    consumptionType:       r.consumptionType,
+    reasonProducts:        (r.reason_products || []).map((p) => ({
+      productId: p.product_id ?? p.productId,
+      quantity:  Number(p.quantity),
+    })),
+    sortOrder:             r.sortOrder,
+    isActive:              r.isActive,
+  });
 
   const loadStockReasons = async () => {
     try {
       setReasonsLoading(true);
+      // Local-first: render cached reasons instantly (works fully offline)
+      await refreshReasonState();
+      if (!isOnline) return;
+
+      // Drain pending offline writes, then refresh from server
+      await flushPendingReasons();
       const data = await fetchStockMovementReasons();
-      setStockReasons(data);
+      for (const r of data) {
+        await StockMovementReasonRepository.upsert(r);
+      }
+      // Drop stale local copies: synced rows missing from the server response,
+      // and pending local creates whose code now exists on the server
+      // (e.g. created on another device or already flushed).
+      const serverIds = new Set(data.map((r) => String(r.id)));
+      const serverCodes = new Set(data.map((r) => String(r.code || "").toUpperCase()));
+      const allLocal = await StockMovementReasonRepository.findAll();
+      for (const r of allLocal) {
+        if (r.synced && !serverIds.has(String(r.id))) {
+          await StockMovementReasonRepository.remove(r.id);
+        } else if (r.client_id && serverCodes.has(String(r.code || "").toUpperCase())) {
+          await StockMovementReasonRepository.remove(r.id);
+        }
+      }
+      await refreshReasonState();
     } catch (error) {
       console.error("Failed to load stock movement reasons:", error);
     } finally {
@@ -239,24 +343,133 @@ export const InventoryProvider = ({ children }) => {
       .sort((a, b) => a.sortOrder - b.sortOrder);
   };
 
+  const createReasonLocally = async (input) => {
+    const clientId = Crypto.randomUUID();
+    const now = new Date().toISOString();
+    const local = {
+      id:                    clientId,
+      client_id:             clientId,
+      code:                  input.code,
+      name:                  input.name,
+      appliesToIn:           Boolean(input.appliesToIn),
+      appliesToOut:          Boolean(input.appliesToOut),
+      requiresExpense:       Boolean(input.requiresExpense),
+      isSaleRelated:         Boolean(input.isSaleRelated),
+      requiresVerification:  Boolean(input.requiresVerification),
+      verificationPermission: input.verificationPermission || null,
+      category:              input.category || null,
+      consumptionType:       input.consumptionType || null,
+      reason_products:       input.reason_products ?? input.reasonProducts ?? [],
+      sortOrder:             input.sortOrder ?? 0,
+      isSystem:              false,
+      isActive:              input.isActive !== undefined ? Boolean(input.isActive) : true,
+      synced:                false,
+      createdAt:             now,
+      updatedAt:             now,
+    };
+    await StockMovementReasonRepository.create(local);
+    await refreshReasonState();
+    return local;
+  };
+
   // Create a new stock movement reason
   const createReason = async (input) => {
-    const result = await createStockMovementReasonService(input);
-    await loadStockReasons();
-    return result;
+    if (!isOnline) return createReasonLocally(input);
+    try {
+      const result = await createStockMovementReasonService(input);
+      await StockMovementReasonRepository.upsert(result);
+      await refreshReasonState();
+      return result;
+    } catch (error) {
+      if (isNetworkError(error)) return createReasonLocally(input);
+      throw error;
+    }
+  };
+
+  const updateReasonLocally = async (id, input) => {
+    const existing = await StockMovementReasonRepository.findById(id);
+    if (!existing) throw new Error("Reason not found");
+    const merged = {
+      ...existing,
+      code:                  input.code ?? existing.code,
+      name:                  input.name ?? existing.name,
+      appliesToIn:           input.appliesToIn ?? existing.appliesToIn,
+      appliesToOut:          input.appliesToOut ?? existing.appliesToOut,
+      requiresExpense:       input.requiresExpense ?? existing.requiresExpense,
+      isSaleRelated:         input.isSaleRelated ?? existing.isSaleRelated,
+      requiresVerification:  input.requiresVerification ?? existing.requiresVerification,
+      verificationPermission: input.verificationPermission ?? existing.verificationPermission,
+      category:              input.category ?? existing.category,
+      consumptionType:       input.consumptionType ?? existing.consumptionType,
+      reason_products:       input.reason_products ?? input.reasonProducts ?? existing.reason_products,
+      sortOrder:             input.sortOrder ?? existing.sortOrder,
+      isActive:              input.isActive ?? existing.isActive,
+      // Pending creates keep their client_id; synced rows become pending updates
+      client_id:             existing.client_id,
+      synced:                false,
+      updatedAt:             new Date().toISOString(),
+    };
+    await StockMovementReasonRepository.update(id, merged);
+    await refreshReasonState();
+    return merged;
   };
 
   // Update an existing stock movement reason
   const updateReason = async (id, input) => {
-    const result = await updateStockMovementReasonService(id, input);
-    await loadStockReasons();
-    return result;
+    const existing = await StockMovementReasonRepository.findById(id);
+    // Pending creates are local-only until flushed — never hit the server with a local id
+    if (existing?.client_id || !isOnline) {
+      return updateReasonLocally(id, input);
+    }
+    try {
+      const result = await updateStockMovementReasonService(id, input);
+      await StockMovementReasonRepository.upsert(result);
+      await refreshReasonState();
+      return result;
+    } catch (error) {
+      if (isNetworkError(error)) return updateReasonLocally(id, input);
+      throw error;
+    }
+  };
+
+  const addPendingReasonDelete = async (id) => {
+    const raw = await AsyncStorage.getItem(PENDING_REASON_DELETES_KEY);
+    const ids = raw ? JSON.parse(raw) : [];
+    if (!ids.includes(String(id))) {
+      ids.push(String(id));
+      await AsyncStorage.setItem(PENDING_REASON_DELETES_KEY, JSON.stringify(ids));
+    }
   };
 
   // Delete a stock movement reason
   const deleteReason = async (id) => {
-    await deleteStockMovementReasonService(id);
-    await loadStockReasons();
+    const existing = await StockMovementReasonRepository.findById(id);
+    if (!existing) return;
+    // Pending creates never reached the server — just remove locally
+    if (existing.client_id) {
+      await StockMovementReasonRepository.remove(id);
+      await refreshReasonState();
+      return;
+    }
+    // Everything else exists on the server (including pending updates) —
+    // remove locally and tombstone so the delete flushes on reconnect
+    await StockMovementReasonRepository.remove(id);
+    if (!isOnline) {
+      await addPendingReasonDelete(id);
+      await refreshReasonState();
+      return;
+    }
+    try {
+      await deleteStockMovementReasonService(id);
+      await refreshReasonState();
+    } catch (error) {
+      if (isNetworkError(error)) {
+        await addPendingReasonDelete(id);
+        await refreshReasonState();
+        return;
+      }
+      throw error;
+    }
   };
 
   // =====================================================

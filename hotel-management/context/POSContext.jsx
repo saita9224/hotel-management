@@ -8,6 +8,7 @@ import React, {
   useMemo,
   useCallback,
 } from "react";
+import * as Crypto from "expo-crypto";
 
 import {
   fetchActiveSession,
@@ -24,11 +25,15 @@ import {
   addOrderItemService,
   addMenuOrderItemService,
   submitOrderService,
+  submitPosOrderService,
   recallOrderService,
   acceptPaymentService,
   createCreditService,
   settleCreditService,
   refundReceiptService,
+  recordCashMovementService,
+  fetchCashMovements,
+  fetchCashPositionReport,
 } from "../services/posService";
 import { useInventory } from "./InventoryContext";
 import { useMenu } from "./MenuContext";
@@ -76,6 +81,8 @@ export const POSProvider = ({ children }) => {
   const [cashierQueue, setCashierQueue]         = useState([]);
   const [openReceipts, setOpenReceipts]         = useState([]);
   const [unsettledCredits, setUnsettledCredits] = useState([]);
+  const [cashMovements, setCashMovements] = useState([]);
+  const [cashPosition, setCashPosition] = useState(null);
   const [activeReceipt, setActiveReceipt]       = useState(null);
   const [loading, setLoading]                   = useState(false);
   const [cashierLoading, setCashierLoading]     = useState(false);
@@ -114,6 +121,7 @@ export const POSProvider = ({ children }) => {
             line_total:            i.line_total,
             price_overridden:      i.price_overridden,
             price_override_reason: i.price_override_reason,
+            menu_item_id:          i.menu_item_id,
           })),
         });
       }
@@ -691,6 +699,340 @@ export const POSProvider = ({ children }) => {
 
   // ── Submit / Recall ───────────────────────────────────
 
+  const replaceLocalReceiptOrders = async (receipt, synced = true) => {
+    const receiptId = String(receipt.id);
+    const localOrders = await OrderRepository.findByReceipt(receiptId);
+    for (const order of localOrders) {
+      const items = await OrderItemRepository.findByOrder(order.id);
+      for (const item of items) {
+        await OrderItemRepository.delete(item.id);
+      }
+      await OrderRepository.delete(order.id);
+    }
+
+    for (const order of receipt.orders ?? []) {
+      const localOrder = await OrderRepository.create({
+        id: order.id,
+        receipt_id: receiptId,
+        is_saved: order.is_saved ?? true,
+        is_refunded: order.is_refunded ?? false,
+        created_at: order.created_at,
+        synced,
+      });
+      for (const item of order.items ?? []) {
+        await OrderItemRepository.create({
+          id: item.id,
+          order_id: localOrder.id,
+          product_id: item.product_id && String(item.product_id) !== "0"
+            ? String(item.product_id)
+            : null,
+          product_name: item.product_name,
+          quantity: item.quantity,
+          listed_price: item.listed_price,
+          final_price: item.final_price,
+          line_total: item.line_total,
+          price_overridden: item.price_overridden,
+          price_override_reason: item.price_override_reason,
+          menu_item_id: item.menu_item_id ?? null,
+          synced,
+        });
+      }
+    }
+  };
+
+  const persistSubmittedReceipt = async (receipt, { sessionId = null, synced = true } = {}) => {
+    const receiptId = String(receipt.id);
+    const existing = await ReceiptRepository.findById(receiptId);
+    const createdById = receipt.created_by?.id ?? receipt.created_by ?? existing?.createdBy ?? null;
+    const clientReceiptId = receipt.client_id ? String(receipt.client_id) : null;
+
+    if (clientReceiptId && clientReceiptId !== receiptId) {
+      const pendingLocal = await ReceiptRepository.findById(clientReceiptId);
+      if (pendingLocal) {
+        const pendingOrders = await OrderRepository.findByReceipt(clientReceiptId);
+        for (const pendingOrder of pendingOrders) {
+          const pendingItems = await OrderItemRepository.findByOrder(pendingOrder.id);
+          for (const pendingItem of pendingItems) {
+            await OrderItemRepository.delete(pendingItem.id);
+          }
+          await OrderRepository.delete(pendingOrder.id);
+        }
+        const pendingPayments = await PaymentRepository.findByReceipt(clientReceiptId);
+        for (const pendingPayment of pendingPayments) {
+          await PaymentRepository.delete(pendingPayment.id);
+        }
+        await ReceiptRepository.delete(clientReceiptId);
+      }
+    }
+
+    if (existing) {
+      await ReceiptRepository.update(receiptId, {
+        status: receipt.status,
+        subtotal: receipt.subtotal,
+        discount: receipt.discount,
+        total: receipt.total,
+        balance: receipt.balance,
+        table_note: receipt.table_note,
+        submitted_at: receipt.submitted_at,
+        created_by: createdById,
+        synced,
+      });
+    } else {
+      await ReceiptRepository.create({
+        id: receipt.id,
+        session_id: sessionId ?? receipt.session_id ?? null,
+        receipt_number: receipt.receipt_number,
+        subtotal: receipt.subtotal,
+        discount: receipt.discount,
+        total: receipt.total,
+        balance: receipt.balance,
+        status: receipt.status,
+        table_note: receipt.table_note,
+        submitted_at: receipt.submitted_at,
+        created_by: createdById,
+        created_at: receipt.created_at,
+        synced,
+      });
+    }
+
+    await replaceLocalReceiptOrders(receipt, synced);
+  };
+
+  const buildSubmitPosOrderItems = (cartItems = [], itemClientIds = {}) => {
+    return cartItems.map((item) => {
+      const key = item.key ?? `${item.menu_item_id ?? item.product_id ?? "item"}:${item.product_name}`;
+      const clientId = itemClientIds[key] || Crypto.randomUUID();
+      const menuItemId = item.menu_item_id && String(item.menu_item_id) !== "0"
+        ? String(item.menu_item_id)
+        : null;
+      const cartProductId = item.product_id && String(item.product_id) !== "0"
+        ? String(item.product_id)
+        : null;
+      const productId = menuItemId ? null : cartProductId;
+
+      if (!menuItemId && !productId) {
+        throw new Error(`Cannot submit "${item.product_name}": missing menu item or product.`);
+      }
+
+      const quantity = Number(item.quantity || 0);
+      const finalPrice = Number(item.final_price ?? item.finalPrice ?? 0);
+      const priceOverrideReason = item.price_override_reason ?? item.priceOverrideReason ?? null;
+      const submitItem = { clientId, quantity };
+
+      if (menuItemId) {
+        submitItem.menuItemId = menuItemId;
+        if (priceOverrideReason) {
+          submitItem.finalPrice = finalPrice;
+          submitItem.priceOverrideReason = priceOverrideReason;
+        }
+      } else {
+        submitItem.productId = productId;
+        submitItem.finalPrice = finalPrice;
+        if (priceOverrideReason) submitItem.priceOverrideReason = priceOverrideReason;
+      }
+
+      return {
+        submitItem,
+        localItem: {
+          id: clientId,
+          client_id: clientId,
+          product_id: cartProductId,
+          product_name: item.product_name,
+          quantity,
+          listed_price: finalPrice,
+          final_price: finalPrice,
+          line_total: quantity * finalPrice,
+          price_overridden: Boolean(priceOverrideReason),
+          price_override_reason: priceOverrideReason,
+          menu_item_id: menuItemId,
+        },
+      };
+    });
+  };
+
+  const submitPosOrderOffline = async ({
+    sessionId,
+    receiptId = null,
+    cartItems = [],
+    discount = 0,
+    tableNote = "",
+    ids,
+  }) => {
+    const built = buildSubmitPosOrderItems(cartItems, ids.itemClientIds || {});
+    const items = built.map((entry) => entry.submitItem);
+    const localItems = built.map((entry) => entry.localItem);
+    const subtotal = localItems.reduce((sum, item) => sum + Number(item.line_total || 0), 0);
+    const numericDiscount = Number(discount || 0);
+    const total = Math.max(0, subtotal - numericDiscount);
+    const now = new Date().toISOString();
+
+    let localReceipt;
+    let queueClientId;
+
+    if (receiptId) {
+      const orderClientId = ids.orderClientId || Crypto.randomUUID();
+      queueClientId = ids.queueClientId || Crypto.randomUUID();
+      const existingReceipt = receipts.find((r) => String(r.id) === String(receiptId));
+      localReceipt = {
+        id: String(receiptId),
+        receipt_number: existingReceipt?.receipt_number || `OFFLINE-${String(receiptId).slice(0, 6)}`,
+        subtotal,
+        discount: numericDiscount,
+        total,
+        balance: total,
+        status: "PENDING",
+        table_note: tableNote,
+        created_at: existingReceipt?.created_at || now,
+        submitted_at: now,
+        created_by: existingReceipt?.created_by ?? null,
+        orders: [{
+          id: orderClientId,
+          is_saved: true,
+          is_refunded: false,
+          created_at: now,
+          created_by: null,
+          items: localItems,
+        }],
+        payments: [],
+        credit: null,
+        _pendingSync: true,
+      };
+
+      await enqueueMutation("SUBMIT_POS_ORDER", {
+        receiptId: String(receiptId),
+        discount: numericDiscount,
+        tableNote,
+        orderClientId,
+        items,
+      }, { clientId: queueClientId });
+    } else {
+      const receiptClientId = ids.receiptClientId || Crypto.randomUUID();
+      const orderClientId = ids.orderClientId || Crypto.randomUUID();
+      queueClientId = receiptClientId;
+      localReceipt = {
+        id: receiptClientId,
+        receipt_number: `OFFLINE-${receiptClientId.slice(0, 6)}`,
+        subtotal,
+        discount: numericDiscount,
+        total,
+        balance: total,
+        status: "PENDING",
+        table_note: tableNote,
+        created_at: now,
+        submitted_at: now,
+        created_by: null,
+        orders: [{
+          id: orderClientId,
+          is_saved: true,
+          is_refunded: false,
+          created_at: now,
+          created_by: null,
+          items: localItems,
+        }],
+        payments: [],
+        credit: null,
+        _pendingSync: true,
+      };
+
+      await enqueueMutation("SUBMIT_POS_ORDER", {
+        sessionId: String(sessionId),
+        discount: numericDiscount,
+        tableNote,
+        orderClientId,
+        items,
+      }, { clientId: receiptClientId });
+    }
+
+    await refreshQueueCount();
+    await persistSubmittedReceipt(localReceipt, { sessionId, synced: false });
+
+    if (cartItems.length > 0) {
+      for (const item of cartItems) {
+        if (item.product_id && item.product_id !== "0") {
+          try {
+            const localProduct = await ProductRepository.findById(String(item.product_id));
+            if (localProduct?.auto_deduct_on_sale) {
+              await ProductRepository.updateStock(String(item.product_id), -Number(item.quantity || 1));
+            }
+          } catch (err) {
+            console.warn("Could not update local product stock offline:", err);
+          }
+        }
+      }
+      loadProducts().catch((err) => console.warn("Failed to refresh products after offline POS submit:", err));
+    }
+
+    setReceipts((prev) => {
+      const exists = prev.some((r) => String(r.id) === String(localReceipt.id));
+      if (exists) return prev.map((r) => (String(r.id) === String(localReceipt.id) ? localReceipt : r));
+      return [localReceipt, ...prev];
+    });
+
+    return localReceipt;
+  };
+
+  const submitPosOrder = async ({
+    sessionId,
+    receiptId = null,
+    cartItems = [],
+    discount = 0,
+    tableNote = "",
+    clientIds = null,
+  } = {}, forceOffline = false) => {
+    if (!cartItems?.length) throw new Error("Cart is empty.");
+
+    const ids = {
+      receiptClientId: clientIds?.receiptClientId || Crypto.randomUUID(),
+      orderClientId: clientIds?.orderClientId || Crypto.randomUUID(),
+      queueClientId: clientIds?.queueClientId || Crypto.randomUUID(),
+      itemClientIds: clientIds?.itemClientIds || {},
+    };
+
+    const offlineReceiptRef = receiptId && !/^\d+$/.test(String(receiptId));
+    if (forceOffline || !isOnline || offlineReceiptRef) {
+      return submitPosOrderOffline({ sessionId, receiptId, cartItems, discount, tableNote, ids });
+    }
+
+    const built = buildSubmitPosOrderItems(cartItems, ids.itemClientIds);
+    const items = built.map((entry) => entry.submitItem);
+
+    try {
+      const receipt = await submitPosOrderService({
+        sessionId: receiptId ? null : sessionId,
+        receiptId,
+        discount,
+        tableNote,
+        clientId: receiptId ? null : ids.receiptClientId,
+        orderClientId: ids.orderClientId,
+        items,
+      });
+
+      await persistSubmittedReceipt(receipt, { sessionId, synced: true })
+        .catch((err) => console.warn("Failed to persist submitted POS receipt locally:", err));
+
+      const pendingClientId = receipt.client_id ? String(receipt.client_id) : null;
+      setReceipts((prev) => {
+        const withoutPending = prev.filter((r) =>
+          String(r.id) !== String(receipt.id) &&
+          (!pendingClientId || String(r.id) !== pendingClientId)
+        );
+        const exists = withoutPending.some((r) => String(r.id) === String(receipt.id));
+        if (exists) return withoutPending.map((r) => (String(r.id) === String(receipt.id) ? receipt : r));
+        return [receipt, ...withoutPending];
+      });
+
+      Promise.all([loadProducts(), refreshMenu()])
+        .catch((err) => console.warn("Background POS refresh failed:", err));
+
+      return receipt;
+    } catch (err) {
+      if (isNetworkError(err)) {
+        return submitPosOrderOffline({ sessionId, receiptId, cartItems, discount, tableNote, ids });
+      }
+      throw err;
+    }
+  };
+
   const submitOrder = async (receiptId, cartItems = [], forceOffline = false) => {
     if (forceOffline || !isOnline) {
       await enqueueMutation("SUBMIT_ORDER", { receipt_id: receiptId });
@@ -797,7 +1139,8 @@ export const POSProvider = ({ children }) => {
       if (!activeSession?.is_active) {
         throw new Error("No active POS session. Cashier must be on duty to accept payments.");
       }
-      const { clientId } = await enqueueMutation("ACCEPT_PAYMENT", input);
+      const clientId = input.clientId || Crypto.randomUUID();
+      await enqueueMutation("ACCEPT_PAYMENT", input, { clientId });
       await refreshQueueCount();
       const localPayment = await PaymentRepository.create({
         id: clientId,
@@ -833,8 +1176,12 @@ export const POSProvider = ({ children }) => {
       );
       return offlinePayment;
     }
+    const clientId = input.clientId || Crypto.randomUUID();
     try {
-      const payment = await acceptPaymentService(input);
+      const payment = await acceptPaymentService({
+        ...input,
+        clientId,
+      });
       // Persist payment locally and update the receipt row
       PaymentRepository.create({
         id: payment.id,
@@ -859,19 +1206,20 @@ export const POSProvider = ({ children }) => {
       await Promise.all([loadCashierData(), loadReceipts(), loadProducts(), refreshMenu()]);
       return payment;
     } catch (err) {
-      if (isNetworkError(err)) return acceptPayment(input, true);
+      if (isNetworkError(err)) return acceptPayment({ ...input, clientId }, true);
       throw err;
     }
   };
 
   const createCredit = async (input, forceOffline = false) => {
     if (forceOffline || !isOnline) {
-      const { clientId } = await enqueueMutation("CREATE_CREDIT", {
+      const clientId = input.clientId || Crypto.randomUUID();
+      await enqueueMutation("CREATE_CREDIT", {
         receipt_id: String(input.receipt_id),
         customer_name: input.customer_name,
         customer_phone: input.customer_phone ?? null,
         due_date: input.due_date ?? null,
-      });
+      }, { clientId });
       await refreshQueueCount();
       const localCredit = await CreditAccountRepository.create({
         id: clientId,
@@ -896,23 +1244,28 @@ export const POSProvider = ({ children }) => {
       );
       return localCredit;
     }
+    const clientId = input.clientId || Crypto.randomUUID();
     try {
-      const credit = await createCreditService(input);
+      const credit = await createCreditService({
+        ...input,
+        clientId,
+      });
       await Promise.all([loadCashierData(), loadReceipts(), loadProducts(), refreshMenu()]);
       return credit;
     } catch (err) {
-      if (isNetworkError(err)) return createCredit(input, true);
+      if (isNetworkError(err)) return createCredit({ ...input, clientId }, true);
       throw err;
     }
   };
 
   const settleCredit = async (input, forceOffline = false) => {
     if (forceOffline || !isOnline) {
-      const { clientId } = await enqueueMutation("SETTLE_CREDIT", {
+      const clientId = input.clientId || Crypto.randomUUID();
+      await enqueueMutation("SETTLE_CREDIT", {
         credit_id: String(input.credit_id),
         amount: Number(input.amount),
         method: input.method,
-      });
+      }, { clientId });
       await refreshQueueCount();
       const credit = await CreditAccountRepository.findById(String(input.credit_id));
       if (credit) {
@@ -939,31 +1292,172 @@ export const POSProvider = ({ children }) => {
       );
       return { id: clientId, method: input.method, amount: Number(input.amount) };
     }
+    const clientId = input.clientId || Crypto.randomUUID();
     try {
-      const payment = await settleCreditService(input);
+      const payment = await settleCreditService({
+        ...input,
+        clientId,
+      });
       await Promise.all([loadUnsettledCredits(), loadReceipts()]);
       return payment;
     } catch (err) {
-      if (isNetworkError(err)) return settleCredit(input, true);
+      if (isNetworkError(err)) return settleCredit({ ...input, clientId }, true);
       throw err;
     }
   };
 
+  // ── Cash movements / cash position ────────────────
+
+  const loadCashMovements = useCallback(async (sessionId = session?.id) => {
+    if (!sessionId) {
+      setCashMovements([]);
+      return [];
+    }
+    try {
+      const server = await fetchCashMovements({ posSessionId: sessionId, limit: 200 });
+      const local = await CashMovementRepository.findBySession(sessionId).catch(() => []);
+      const pending = local.filter(
+        (l) => !l.synced &&
+          !server.some((s) => String(s.id) === String(l.id) || (s.client_id && String(s.client_id) === String(l.id)))
+      );
+      const merged = [
+        ...server.map((m) => ({ ...m, _pendingSync: false })),
+        ...pending.map((m) => ({ ...m, _pendingSync: true })),
+      ];
+      merged.sort(
+        (a, b) =>
+          new Date(b.occurred_at || b.created_at || 0).getTime() -
+          new Date(a.occurred_at || a.created_at || 0).getTime()
+      );
+      setCashMovements(merged);
+      return merged;
+    } catch (err) {
+      // Offline / permission failure — show local rows only
+      try {
+        const local = await CashMovementRepository.findBySession(sessionId);
+        const mapped = local
+          .map((m) => ({ ...m, _pendingSync: !m.synced }))
+          .sort(
+            (a, b) =>
+              new Date(b.occurred_at || b.created_at || 0).getTime() -
+              new Date(a.occurred_at || a.created_at || 0).getTime()
+          );
+        setCashMovements(mapped);
+        return mapped;
+      } catch (e) {
+        console.warn("Failed to load local cash movements:", e);
+        setCashMovements([]);
+        return [];
+      }
+    }
+  }, [session?.id]);
+
+  // Local approximation of the backend cashPositionReport for offline /
+  // missing reports.view_cash permission. Mirrors backend filters:
+  // CASH payments on session receipts + CASH movements IN - OUT.
+  // Salary-payment exclusion is not replicated locally (approximation).
+  const computeLocalCashPosition = async (sessionId) => {
+    const sess = await SessionRepository.findById(String(sessionId));
+    const openingCash = Number(sess?.opening_cash ?? session?.opening_cash ?? 0);
+    const closingCash = sess?.closing_cash != null
+      ? Number(sess.closing_cash)
+      : (session?.id && String(session.id) === String(sessionId) ? Number(session.closing_cash ?? 0) : 0);
+
+    const receipts = await ReceiptRepository.findBySession(String(sessionId)).catch(() => []);
+    const eligibleStatuses = new Set(["PAID", "OPEN", "CREDIT", "REFUNDED"]);
+
+    let cashSales = 0;
+    for (const r of receipts) {
+      if (!eligibleStatuses.has(r.status)) continue;
+      const payments = await PaymentRepository.findByReceipt(r.id).catch(() => []);
+      cashSales += payments
+        .filter((p) => String(p.method).toUpperCase() === "CASH")
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    }
+
+    const movements = await CashMovementRepository.findBySession(String(sessionId)).catch(() => []);
+    let cashIn = 0;
+    let cashOut = 0;
+    const outByCategory = {};
+    for (const m of movements) {
+      if (String(m.method || "CASH").toUpperCase() !== "CASH") continue;
+      const amt = Number(m.amount || 0);
+      if (m.direction === "IN") {
+        cashIn += amt;
+      } else {
+        cashOut += amt;
+        outByCategory[m.category] = (outByCategory[m.category] || 0) + amt;
+      }
+    }
+
+    const expectedCash = openingCash + cashSales + cashIn - cashOut;
+    return {
+      opening_cash: openingCash,
+      cash_sales: cashSales,
+      cash_in_movements: cashIn,
+      cash_out_movements: cashOut,
+      salary_cash_out: 0,
+      expected_cash: expectedCash,
+      closing_cash: closingCash,
+      // variance = closing_cash - expected_cash (positive = overage)
+      variance: closingCash - expectedCash,
+      out_by_category: Object.entries(outByCategory).map(([category, amount]) => ({
+        category,
+        amount,
+      })),
+      _localEstimate: true,
+    };
+  };
+
+  const loadCashPosition = useCallback(async ({ posSessionId = null, startDate = null, endDate = null } = {}) => {
+    const sid = posSessionId ?? session?.id;
+    if (!sid) {
+      setCashPosition(null);
+      return null;
+    }
+    if (isOnline) {
+      try {
+        const report = await fetchCashPositionReport({
+          posSessionId: sid,
+          startDate,
+          endDate,
+        });
+        if (report) {
+          setCashPosition(report);
+          return report;
+        }
+      } catch (err) {
+        // reports.view_cash permission missing or network error — fall back
+        console.warn("cashPositionReport unavailable, using local estimate:", err);
+      }
+    }
+    const local = await computeLocalCashPosition(sid);
+    setCashPosition(local);
+    return local;
+  }, [session?.id, isOnline]);
+
   const recordCashMovement = async (input, forceOffline = false) => {
+    // One clientId per logical movement — reused if we fall back to the
+    // offline queue so the backend dedupes on client_id.
+    const clientId = input.clientId || Crypto.randomUUID();
+    const posSessionId = input.pos_session_id
+      ? String(input.pos_session_id)
+      : (session?.id ? String(session.id) : null);
+
     if (forceOffline || !isOnline) {
-      const { clientId } = await enqueueMutation("RECORD_CASH_MOVEMENT", {
-        pos_session_id: input.pos_session_id ? String(input.pos_session_id) : (session?.id ? String(session.id) : null),
+      await enqueueMutation("RECORD_CASH_MOVEMENT", {
+        pos_session_id: posSessionId,
         direction: input.direction,
         category: input.category,
         amount: Number(input.amount),
         method: input.method ?? null,
         reference: input.reference ?? null,
         notes: input.notes ?? null,
-      });
+      }, { clientId });
       await refreshQueueCount();
       const local = await CashMovementRepository.create({
         id: clientId,
-        pos_session_id: input.pos_session_id ? String(input.pos_session_id) : (session?.id ? String(session.id) : null),
+        pos_session_id: posSessionId,
         recorded_by_id: null,
         direction: input.direction,
         category: input.category,
@@ -977,11 +1471,52 @@ export const POSProvider = ({ children }) => {
         console.warn("Failed to persist offline cash movement:", e);
         return null;
       });
+      if (local) {
+        setCashMovements((prev) => [{ ...local, _pendingSync: true }, ...prev]);
+      }
       return local;
     }
-    // Online path: no dedicated REST/GraphQL service exists yet in posService;
-    // route through the same sync mutation so behavior is consistent.
-    return recordCashMovement(input, true);
+
+    try {
+      const movement = await recordCashMovementService({
+        direction:     input.direction,
+        category:      input.category,
+        amount:        Number(input.amount),
+        method:        input.method ?? "CASH",
+        pos_session_id: posSessionId,
+        reference:     input.reference ?? null,
+        notes:         input.notes ?? null,
+        clientId,
+      });
+      const local = await CashMovementRepository.create({
+        id: movement.id,
+        pos_session_id: movement.pos_session_id ?? posSessionId,
+        recorded_by_id: movement.recorded_by?.id ?? null,
+        direction: movement.direction,
+        category: movement.category,
+        amount: movement.amount,
+        method: movement.method ?? null,
+        reference: movement.reference ?? null,
+        notes: movement.notes ?? null,
+        occurred_at: movement.occurred_at ?? new Date().toISOString(),
+        synced: true,
+      }).catch((e) => {
+        console.warn("Failed to persist cash movement locally:", e);
+        return null;
+      });
+      const row = local
+        ? { ...local, client_id: movement.client_id ?? clientId, _pendingSync: false }
+        : { ...movement, _pendingSync: false };
+      setCashMovements((prev) => {
+        const exists = prev.some((m) => String(m.id) === String(row.id));
+        if (exists) return prev.map((m) => (String(m.id) === String(row.id) ? row : m));
+        return [row, ...prev];
+      });
+      return movement;
+    } catch (err) {
+      if (isNetworkError(err)) return recordCashMovement({ ...input, clientId }, true);
+      throw err;
+    }
   };
 
   const refundReceipt = async (input, forceOffline = false) => {
@@ -990,6 +1525,7 @@ export const POSProvider = ({ children }) => {
         receipt_id: input.receipt_id,
         reason: input.reason,
         restock_inventory: Boolean(input.restock_inventory),
+        refund_method: input.refund_method ?? input.refundMethod ?? null,
       });
       await refreshQueueCount();
       if (input.restock_inventory) {
@@ -1011,7 +1547,10 @@ export const POSProvider = ({ children }) => {
       return;
     }
     try {
-      const updated = await refundReceiptService(input);
+      const updated = await refundReceiptService({
+        ...input,
+        refund_method: input.refund_method ?? input.refundMethod ?? null,
+      });
       replaceReceipt(updated);
       setCashierQueue((prev) => prev.filter((r) => String(r.id) !== String(updated.id)));
       setOpenReceipts((prev) => prev.filter((r) => String(r.id) !== String(updated.id)));
@@ -1066,13 +1605,15 @@ export const POSProvider = ({ children }) => {
       createReceipt, startNewReceipt, clearActiveReceipt, getMyPendingReceipts,
       deleteDraftReceipt,
       createOrder, addOrderItem, addMenuOrderItem,
-      submitOrder, recallOrder,
+      submitOrder, submitPosOrder, recallOrder,
       acceptPayment, createCredit, settleCredit, refundReceipt, recordCashMovement,
+      cashMovements, cashPosition, loadCashMovements, loadCashPosition,
       getSummary, getCashierSummary,
     }),
     [
       session, receipts, cashierQueue, openReceipts,
       unsettledCredits, activeReceipt, loading, cashierLoading,
+      cashMovements, cashPosition,
     ]
   );
 

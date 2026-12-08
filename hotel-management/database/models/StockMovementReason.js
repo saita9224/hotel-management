@@ -18,6 +18,8 @@ export class StockMovementReasonModel extends Model {
   @field('sort_order') sortOrder;
   @field('is_system') isSystem;
   @field('is_active') isActive;
+  @field('reason_products') reasonProducts;
+  @field('client_id') clientId;
   @date('created_at') createdAt;
   @date('updated_at') updatedAt;
   @field('synced') synced;

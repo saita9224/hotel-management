@@ -17,6 +17,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useTheme } from "../../hooks/useTheme";
 import { useMenu } from "../../context/MenuContext";
@@ -162,6 +163,7 @@ function ProductPicker({ onSelect, onClose, colors }) {
 
 export default function RecipeEditorSheet({ visible, item, onClose }) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const { getMenuItemRecipe, setMenuItemIngredients } = useMenu();
   const { products, searchProducts } = useInventory();
 
@@ -338,7 +340,10 @@ export default function RecipeEditorSheet({ visible, item, onClose }) {
         style={styles.overlay}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={[styles.sheet, { backgroundColor: colors.card }]}>
+        <View style={[
+          styles.sheet,
+          { backgroundColor: colors.card, paddingBottom: Math.max(insets.bottom, 8) },
+        ]}>
           {/* Handle */}
           <View style={styles.handleRow}>
             <View style={[styles.handle, { backgroundColor: colors.border }]} />
@@ -476,7 +481,7 @@ export default function RecipeEditorSheet({ visible, item, onClose }) {
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.45)" },
-  sheet:   { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, maxHeight: "90%" },
+  sheet:   { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingTop: 4, maxHeight: "90%" },
   handleRow: { alignItems: "center", paddingVertical: 10 },
   handle:    { width: 40, height: 4, borderRadius: 2 },
   header:    { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },

@@ -22,6 +22,7 @@ import { useFocusEffect } from "@react-navigation/native";
 
 import { useTheme } from "../../hooks/useTheme";
 import { usePOS } from "../../context/POSContext";
+import { useAuth } from "../../context/AuthContext";
 import { useInventory } from "../../context/InventoryContext";
 import { useMenu } from "../../context/MenuContext";
 
@@ -30,6 +31,7 @@ import ReceiptDetailSheet from "../../components/POS/ReceiptDetailSheet";
 import OpenSessionModal from "../../components/POS/OpenSessionModal";
 import CloseSessionModal from "../../components/POS/CloseSessionModal";
 import CashierPaymentSheet from "../../components/POS/CashierPaymentSheet";
+import CashMovementSheet from "../../components/POS/CashMovementSheet";
 import SessionStatusCard from "../../components/POS/SessionStatusCard";
 import EmptyState from "../../components/common/EmptyState";
 
@@ -51,6 +53,18 @@ const formatKES = (v) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+
+const formatCategory = (key) =>
+  String(key || "")
+    .toLowerCase()
+    .split("_")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+
+const CASH_MOVEMENT_COLORS = {
+  IN:  "#30D158",
+  OUT: "#FF453A",
+};
 
 // ── RECEIPT CARD ──────────────────────────────────────────
 
@@ -295,6 +309,53 @@ function WaiterView({
   );
 }
 
+function CashMovementRow({ item, colors }) {
+  const isIn = item.direction === "IN";
+  const color = CASH_MOVEMENT_COLORS[item.direction] ?? colors.tabBarInactive;
+  const when = item.occurred_at || item.created_at;
+
+  return (
+    <View style={[styles.receiptCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View style={styles.rowBetween}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Ionicons
+            name={isIn ? "arrow-down-circle" : "arrow-up-circle"}
+            size={20}
+            color={color}
+          />
+          <Text style={[styles.receiptNumber, { color: colors.text }]}>
+            {formatCategory(item.category)}
+          </Text>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          {item._pendingSync && (
+            <View style={[styles.statusBadge, { backgroundColor: "#FF9F0A20" }]}>
+              <Text style={{ color: "#FF9F0A", fontWeight: "700", fontSize: 10 }}>SYNC</Text>
+            </View>
+          )}
+          <Text style={{ color, fontWeight: "700", fontSize: 15 }}>
+            {isIn ? "+" : "−"}KES {formatKES(item.amount)}
+          </Text>
+        </View>
+      </View>
+
+      <Text style={{ color: colors.tabBarInactive, fontSize: 13, marginTop: 6 }}>
+        {when ? new Date(when).toLocaleString("en-KE", {
+          hour: "2-digit", minute: "2-digit",
+          day: "numeric", month: "short",
+        }) : ""}
+        {item.method ? `  •  ${item.method}` : ""}
+        {item.reference ? `  •  ${item.reference}` : ""}
+      </Text>
+      {item.notes ? (
+        <Text style={{ color: colors.tabBarInactive, fontSize: 12, marginTop: 4 }} numberOfLines={2}>
+          {item.notes}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 // ── CASHIER VIEW ──────────────────────────────────────────
 
 function CashierView({ colors, session, onOpenReceipt, onOpenSession, onCloseSession }) {
@@ -306,6 +367,10 @@ function CashierView({ colors, session, onOpenReceipt, onOpenSession, onCloseSes
     loadCashierData,
     loadUnsettledCredits,
     getCashierSummary,
+    cashMovements,
+    cashPosition,
+    loadCashMovements,
+    loadCashPosition,
   } = usePOS();
 
   const [tab, setTab] = useState("queue");
@@ -313,7 +378,15 @@ function CashierView({ colors, session, onOpenReceipt, onOpenSession, onCloseSes
   useEffect(() => {
     loadCashierData();
     loadUnsettledCredits();
+    loadCashMovements();
   }, []);
+
+  useEffect(() => {
+    if (tab === "cash") {
+      loadCashMovements();
+      loadCashPosition();
+    }
+  }, [tab]);
 
   const { queueCount, openCount, paidToday } = getCashierSummary();
 
@@ -358,6 +431,7 @@ function CashierView({ colors, session, onOpenReceipt, onOpenSession, onCloseSes
           { key: "queue",  label: "Queue",  count: queueCount },
           { key: "open",   label: "Open",   count: openCount },
           { key: "credit", label: "Credit", count: unsettledCredits.length },
+          { key: "cash",   label: "Cash",   count: cashMovements.length },
         ].map((t) => (
           <TouchableOpacity
             key={t.key}
@@ -381,7 +455,7 @@ function CashierView({ colors, session, onOpenReceipt, onOpenSession, onCloseSes
         ))}
 
         <TouchableOpacity
-          onPress={() => { loadCashierData(); loadUnsettledCredits(); }}
+          onPress={() => { loadCashierData(); loadUnsettledCredits(); loadCashMovements(); }}
           style={[styles.refreshPill, { borderColor: colors.border }]}
           accessibilityRole="button"
           accessibilityLabel="Refresh"
@@ -393,6 +467,42 @@ function CashierView({ colors, session, onOpenReceipt, onOpenSession, onCloseSes
 
       {cashierLoading ? (
         <ActivityIndicator color={colors.accent} style={{ marginTop: 40 }} />
+      ) : tab === "cash" ? (
+        <>
+          {cashPosition && (
+            <View style={[styles.cashPositionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={styles.rowBetween}>
+                <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Expected Cash</Text>
+                <Text style={{ color: colors.text, fontWeight: "700", fontSize: 16 }}>
+                  KES {formatKES(cashPosition.expected_cash)}
+                </Text>
+              </View>
+              <View style={styles.rowBetween}>
+                <Text style={{ color: colors.tabBarInactive, fontSize: 12 }}>
+                  Opening {formatKES(cashPosition.opening_cash)}
+                  {"  •  "}Sales {formatKES(cashPosition.cash_sales)}
+                  {"  •  "}In {formatKES(cashPosition.cash_in_movements)}
+                  {"  •  "}Out {formatKES(cashPosition.cash_out_movements)}
+                </Text>
+                {cashPosition._localEstimate && (
+                  <Text style={{ color: colors.tabBarInactive, fontSize: 10 }}>est.</Text>
+                )}
+              </View>
+            </View>
+          )}
+          <FlatList
+            data={cashMovements}
+            keyExtractor={(item) => item.id?.toString()}
+            renderItem={({ item }) => <CashMovementRow item={item} colors={colors} />}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: 120, paddingHorizontal: 20 }}
+            ListEmptyComponent={
+              <Text style={{ color: colors.tabBarInactive, textAlign: "center", marginTop: 20, opacity: 0.6 }}>
+                No cash movements this session.
+              </Text>
+            }
+          />
+        </>
       ) : tab === "credit" ? (
         <FlatList
           data={unsettledCredits}
@@ -478,6 +588,13 @@ export default function OrdersScreen() {
   const { loadProducts } = useInventory();
   const { refreshMenu }  = useMenu();
 
+  const { permissions, roles } = useAuth();
+  // Backend bypasses permission checks for the Admin role, but the login
+  // payload's permissions array is built only from RolePermission rows —
+  // so mirror the bypass here or Admins won't see the cash FAB.
+  const isAdmin = Array.isArray(roles) && roles.some((r) => String(r).toLowerCase() === "admin");
+  const canCashMovement = isAdmin || (Array.isArray(permissions) && permissions.includes("pos.cash_movement"));
+
   const [activeView, setActiveView]               = useState("waiter");
   const [showPOS, setShowPOS]                     = useState(false);
   const [editReceipt, setEditReceipt]             = useState(null);
@@ -489,6 +606,7 @@ export default function OrdersScreen() {
   const [selectedReceipt, setSelectedReceipt]     = useState(null);
   const [draftActionReceipt, setDraftActionReceipt] = useState(null);
   const [deletingDraft, setDeletingDraft]         = useState(false);
+  const [cashMovementDir, setCashMovementDir]     = useState(null);
 
   const slideAnim    = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
@@ -661,7 +779,7 @@ export default function OrdersScreen() {
 
       </SafeAreaView>
 
-      {/* FAB — waiter only */}
+      {/* FAB — waiter: new order, cashier: cash movement */}
       {activeView === "waiter" && (
         <View style={styles.fabContainer}>
           <TouchableOpacity
@@ -672,6 +790,19 @@ export default function OrdersScreen() {
           >
             <Ionicons name="add" size={24} color="#fff" />
             <Text style={styles.fabLabel}>New Order</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {activeView === "cashier" && canCashMovement && (
+        <View style={styles.fabContainer}>
+          <TouchableOpacity
+            style={[styles.fab, styles.fabLabeled, { backgroundColor: "#FF9F0A" }]}
+            onPress={() => setCashMovementDir("OUT")}
+            accessibilityRole="button"
+            accessibilityLabel="Cash movement"
+          >
+            <Ionicons name="cash-outline" size={22} color="#fff" />
+            <Text style={styles.fabLabel}>Cash</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -725,6 +856,11 @@ export default function OrdersScreen() {
       <CloseSessionModal
         visible={showCloseSession}
         onClose={() => setShowCloseSession(false)}
+      />
+      <CashMovementSheet
+        visible={!!cashMovementDir}
+        initialDirection={cashMovementDir || "OUT"}
+        onClose={() => setCashMovementDir(null)}
       />
       <DraftReceiptActions
         visible={!!draftActionReceipt}
@@ -786,6 +922,10 @@ const styles = StyleSheet.create({
   refreshPill: {
     flexDirection: "row", alignItems: "center", gap: 5,
     paddingVertical: 5, paddingHorizontal: 10, borderRadius: 14, borderWidth: 1,
+  },
+  cashPositionCard: {
+    marginHorizontal: 20, marginBottom: 12,
+    borderWidth: 1, borderRadius: 12, padding: 14, gap: 8,
   },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
 

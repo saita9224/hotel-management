@@ -1,6 +1,7 @@
 // components/POS/POSScreen.jsx
 
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import * as Crypto from "expo-crypto";
 import {
   View,
   Text,
@@ -299,11 +300,7 @@ export default function POSScreen({ onClose, editReceipt = null }) {
   const insets                  = useSafeAreaInsets();
   const {
     session,
-    createReceipt,
-    createOrder,
-    addOrderItem,
-    addMenuOrderItem,
-    submitOrder,
+    submitPosOrder,
     recallOrder,
   } = usePOS();
   const { frequentItems, menuItems, menuCategories } = useMenu();
@@ -336,18 +333,28 @@ export default function POSScreen({ onClose, editReceipt = null }) {
   useEffect(() => {
     if (!isEditMode) return;
     const existingItems = editReceipt.orders?.flatMap((o) => o.items ?? []) ?? [];
-    const loadedCart = existingItems.map((item) => ({
-      key:          item.product_id && item.product_id !== "0"
-                      ? `inv:${item.product_id}`
-                      : `menu:${item.id}`,
-      product_id:   item.product_id && item.product_id !== "0" ? item.product_id : null,
-      menu_item_id: null,
-      product_name: item.product_name,
-      emoji:        "🛒",
-      quantity:     Number(item.quantity),
-      final_price:  Number(item.final_price),
-      line_total:   Number(item.line_total),
-    }));
+    const seenKeys = {};
+    const loadedCart = existingItems.map((item) => {
+      const productId = item.product_id && item.product_id !== "0" ? item.product_id : null;
+      const menuItemId = item.menu_item_id ?? null;
+      let key = menuItemId && !productId
+        ? `menu:${menuItemId}`
+        : productId
+          ? `inv:${productId}`
+          : `menu:${item.id}`;
+      if (seenKeys[key]) key = `${key}:${item.id}`;
+      seenKeys[key] = true;
+      return {
+        key,
+        product_id:   productId,
+        menu_item_id: menuItemId,
+        product_name: item.product_name,
+        emoji:        "🛒",
+        quantity:     Number(item.quantity),
+        final_price:  Number(item.final_price),
+        line_total:   Number(item.line_total),
+      };
+    });
     setCart(loadedCart);
     setPreparing(false);
   }, [editReceipt?.id]);
@@ -509,6 +516,36 @@ export default function POSScreen({ onClose, editReceipt = null }) {
   const cartTotal   = cart.reduce((sum, i) => sum + i.line_total, 0);
   const cartItemQty = cart.reduce((sum, i) => sum + i.quantity, 0);
 
+  const submissionIdsRef = useRef(null);
+  const cartSignature = useMemo(
+    () => JSON.stringify({
+      editReceiptId: editReceipt?.id ?? null,
+      sessionId: session?.id ?? null,
+      items: cart.map((item) => [item.key, item.quantity, item.final_price]),
+    }),
+    [cart, editReceipt?.id, session?.id]
+  );
+
+  useEffect(() => {
+    submissionIdsRef.current = null;
+  }, [cartSignature]);
+
+  const getSubmissionIds = () => {
+    if (!submissionIdsRef.current) {
+      const itemClientIds = {};
+      for (const item of cart) {
+        itemClientIds[item.key] = Crypto.randomUUID();
+      }
+      submissionIdsRef.current = {
+        receiptClientId: Crypto.randomUUID(),
+        orderClientId: Crypto.randomUUID(),
+        queueClientId: Crypto.randomUUID(),
+        itemClientIds,
+      };
+    }
+    return submissionIdsRef.current;
+  };
+
   const handleSendOrder = async () => {
     if (cart.length === 0)
       return Alert.alert("Empty Cart", "Add items before sending.");
@@ -518,46 +555,24 @@ export default function POSScreen({ onClose, editReceipt = null }) {
     try {
       setSubmitting(true);
 
-      let receiptId, orderId;
-
-      if (isEditMode) {
-        if (editReceipt.status === "PENDING") await recallOrder(editReceipt.id);
-        receiptId = editReceipt.id;
-        const newOrder = await createOrder(receiptId);
-        orderId = newOrder.id;
-      } else {
-        const receipt = await createReceipt({ session_id: session.id });
-        receiptId = receipt.id;
-        const order = await createOrder(receiptId);
-        orderId = order.id;
+      if (isEditMode && editReceipt.status === "PENDING") {
+        await recallOrder(editReceipt.id);
       }
 
-      for (const item of cart) {
-        try {
-          if (item.product_id) {
-            await addOrderItem({
-              order_id:    orderId,
-              product_id:  item.product_id,
-              quantity:    item.quantity,
-              final_price: item.final_price,
-            });
-          } else if (item.menu_item_id) {
-            await addMenuOrderItem({
-              order_id:     orderId,
-              menu_item_id: item.menu_item_id,
-              quantity:     item.quantity,
-            });
-          }
-        } catch (itemErr) {
-          throw new Error(
-            `Failed to add "${item.product_name}": ${itemErr?.message ?? "Unknown error"}`
-          );
-        }
-      }
+      const submitted = await submitPosOrder({
+        sessionId: session.id,
+        receiptId: isEditMode ? editReceipt.id : null,
+        cartItems: cart,
+        clientIds: getSubmissionIds(),
+      });
 
-      const submitted = await submitOrder(receiptId, cart);
       setSentReceiptNumber(submitted.receipt_number);
       setPhase("sent");
+
+      // Auto-close after brief success feedback
+      setTimeout(() => {
+        onClose();
+      }, 1800);
 
     } catch (err) {
       Alert.alert("Error", err?.message || "Failed to send order.");
@@ -567,6 +582,7 @@ export default function POSScreen({ onClose, editReceipt = null }) {
   };
 
   const resetForNewOrder = () => {
+    submissionIdsRef.current = null;
     setCart([]);
     setSearch("");
     setSelectedCategory("frequent");

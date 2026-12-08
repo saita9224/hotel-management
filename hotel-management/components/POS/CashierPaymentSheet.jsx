@@ -477,7 +477,13 @@ export default function CashierPaymentSheet({ visible, receipt, onClose }) {
   const allItems = normalReceipt?.orders?.flatMap((o) => o.items ?? []) ?? [];
   const payments = normalReceipt?.payments ?? [];
 
-  const handleDone = (type) => setDone(type);
+  const handleDone = (type) => {
+    setDone(type);
+    // Auto-close after brief success feedback
+    setTimeout(() => {
+      onClose();
+    }, 1800);
+  };
 
   return (
     <Modal

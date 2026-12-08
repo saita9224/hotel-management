@@ -578,7 +578,7 @@ export const createStockMovementReasonService = async (input) => {
         isSaleRelated:         input.isSaleRelated ?? false,
         requiresVerification:  input.requiresVerification ?? false,
         verificationPermission: input.verificationPermission || null,
-        category:              input.category || null,
+        category:              input.category || "OTHER",
         consumptionType:       input.consumptionType || undefined,
         reasonProducts,
         sortOrder:             input.sortOrder ?? 0,
