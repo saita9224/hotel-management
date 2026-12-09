@@ -26,6 +26,8 @@ const normalizeWatermelonExpense = (e) => {
     balance: Number(e.balance ?? 0),
     is_fully_paid: Boolean(e.isFullyPaid),
     created_at: createdAtStr,
+    expense_date: e.expenseDate || null,
+    is_backdated: Boolean(e.isBackdated),
     synced: Boolean(e.synced),
   };
 };
@@ -71,6 +73,8 @@ export const ExpenseRepository = {
         record.balance = Number(expenseData.balance ?? 0);
         record.isFullyPaid = Boolean(expenseData.is_fully_paid ?? expenseData.isFullyPaid ?? false);
         record.supplierName = expenseData.supplier_name || expenseData.supplierName || '';
+        record.expenseDate = expenseData.expense_date || expenseData.expenseDate || null;
+        record.isBackdated = Boolean(expenseData.is_backdated ?? expenseData.isBackdated ?? false);
         record.createdAt = isNaN(createdDate) ? Date.now() : createdDate;
         record.updatedAt = Date.now();
         record.synced = Boolean(expenseData.synced ?? false);
@@ -105,6 +109,12 @@ export const ExpenseRepository = {
         }
         if (updates.supplier_name !== undefined || updates.supplierName !== undefined) {
           r.supplierName = updates.supplier_name || updates.supplierName;
+        }
+        if (updates.expense_date !== undefined || updates.expenseDate !== undefined) {
+          r.expenseDate = updates.expense_date || updates.expenseDate || null;
+        }
+        if (updates.is_backdated !== undefined || updates.isBackdated !== undefined) {
+          r.isBackdated = Boolean(updates.is_backdated ?? updates.isBackdated);
         }
         r.updatedAt = Date.now();
         if (updates.synced !== undefined) r.synced = Boolean(updates.synced);

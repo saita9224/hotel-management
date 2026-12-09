@@ -1453,6 +1453,7 @@ export const POSProvider = ({ children }) => {
         method: input.method ?? null,
         reference: input.reference ?? null,
         notes: input.notes ?? null,
+        occurred_at: input.occurred_at || null,
       }, { clientId });
       await refreshQueueCount();
       const local = await CashMovementRepository.create({
@@ -1465,7 +1466,8 @@ export const POSProvider = ({ children }) => {
         method: input.method ?? null,
         reference: input.reference ?? null,
         notes: input.notes ?? null,
-        occurred_at: new Date().toISOString(),
+        occurred_at: input.occurred_at || new Date().toISOString(),
+        is_backdated: Boolean(input.is_backdated),
         synced: false,
       }).catch((e) => {
         console.warn("Failed to persist offline cash movement:", e);
@@ -1486,6 +1488,7 @@ export const POSProvider = ({ children }) => {
         pos_session_id: posSessionId,
         reference:     input.reference ?? null,
         notes:         input.notes ?? null,
+        occurred_at:   input.occurred_at || null,
         clientId,
       });
       const local = await CashMovementRepository.create({
@@ -1499,6 +1502,7 @@ export const POSProvider = ({ children }) => {
         reference: movement.reference ?? null,
         notes: movement.notes ?? null,
         occurred_at: movement.occurred_at ?? new Date().toISOString(),
+        is_backdated: Boolean(movement.is_backdated),
         synced: true,
       }).catch((e) => {
         console.warn("Failed to persist cash movement locally:", e);

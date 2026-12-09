@@ -13,17 +13,25 @@ import {
   FlatList,
   Alert,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useTheme } from "../../hooks/useTheme";  // 👈 fixed import
 import { useExpenses } from "../../context/ExpensesContext";
+import { useAuth } from "../../context/AuthContext";
+import BackdatePicker from "../common/BackdatePicker";
+import { canBackdate, PERMISSIONS } from "../../utils/permissions";
 
 export default function ExpensePaymentsModal({ visible, onClose, expenseId }) {
   const { colors } = useTheme();  // 👈 no more Colors/Fonts imports
   const { expenses, payBalance } = useExpenses();
+  const { permissions, roles } = useAuth();
+  const canBackdatePayment = canBackdate(permissions, roles, PERMISSIONS.EXPENSES_BACKDATE);
+  const insets = useSafeAreaInsets();
   const [amount, setAmount] = useState("");
+  const [paidAt, setPaidAt] = useState(null);
 
   useEffect(() => {
-    if (!visible) setAmount("");
+    if (!visible) { setAmount(""); setPaidAt(null); }
   }, [visible]);
 
   const expense = useMemo(
@@ -41,7 +49,7 @@ export default function ExpensePaymentsModal({ visible, onClose, expenseId }) {
     if (value > balance) return Alert.alert("Payment too large", "Amount exceeds outstanding balance.");
 
     try {
-      await payBalance(expenseId, value);
+      await payBalance(expenseId, value, paidAt);
       onClose();
     } catch (err) {
       Alert.alert("Payment Failed", err.message);
@@ -63,7 +71,7 @@ export default function ExpensePaymentsModal({ visible, onClose, expenseId }) {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.overlay}
       >
-        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border, paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
 
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.text }]}>Expense Payment</Text>
@@ -90,6 +98,14 @@ export default function ExpensePaymentsModal({ visible, onClose, expenseId }) {
                 renderItem={renderPayment}
               />
             </>
+          )}
+
+          {canBackdatePayment && (
+            <BackdatePicker
+              label="Payment date"
+              value={paidAt}
+              onChange={setPaidAt}
+            />
           )}
 
           <TextInput

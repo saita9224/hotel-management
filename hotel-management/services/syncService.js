@@ -678,6 +678,7 @@ async function applyCashMovements(changes) {
         r.expensePaymentId = cm.expense_payment_id ? String(cm.expense_payment_id) : null;
         r.salaryPaymentId = cm.salary_payment_id ? String(cm.salary_payment_id) : null;
         r.occurredAt = toMs(cm.occurred_at);
+        r.isBackdated = Boolean(cm.is_backdated);
         r.createdAt = toMs(cm.created_at);
         r.synced = true;
       });
@@ -701,6 +702,7 @@ async function applyExpensePayments(changes) {
         r.paidById = ep.paid_by_id ? String(ep.paid_by_id) : null;
         r.posSessionId = ep.pos_session_id ? String(ep.pos_session_id) : null;
         r.paidAt = toMs(ep.paid_at);
+        r.isBackdated = Boolean(ep.is_backdated);
         r.synced = true;
       });
       if (ep.expense_id) touchedExpenses.add(String(ep.expense_id));
@@ -739,7 +741,12 @@ async function applyExpenses(changes) {
         ? await ExpenseRepository.findById(e.client_id)
         : null;
       if (existing) {
-        await ExpenseRepository.update(e.id, { ...e, synced: true });
+        await ExpenseRepository.update(e.id, {
+          ...e,
+          expense_date: e.expense_date ?? null,
+          is_backdated: e.is_backdated !== undefined ? Boolean(e.is_backdated) : undefined,
+          synced: true,
+        });
       } else {
         await ExpenseRepository.create({ ...e, synced: true });
       }
@@ -761,6 +768,8 @@ async function applyStockMovements(changes) {
         r.movementType = sm.movement_type ?? null;
         r.reason = sm.reason ?? null;
         r.notes = sm.notes ?? null;
+        r.occurredAt = toMs(sm.occurred_at);
+        r.isBackdated = Boolean(sm.is_backdated);
         r.createdAt = toMs(sm.created_at);
         r.synced = true;
       });

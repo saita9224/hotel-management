@@ -40,6 +40,8 @@ const normalizeMovement = (m) => ({
   reasonCode:    m.reasonCode, // Legacy string fallback
   quantity:      Number(m.quantity ?? 0),
   notes:         m.notes || "",
+  occurred_at:   m.occurredAt ?? null,
+  is_backdated:  Boolean(m.isBackdated),
   created_at:    m.createdAt,
   performed_by:  m.performedBy?.name || "Unknown",
   menu_item_id:  m.menuItemId ?? null,
@@ -181,7 +183,7 @@ export const fetchStockMovements = async (productId) => {
     `
     query($productId: ID) {
       stockMovements(productId: $productId) {
-        id movementType reasonCode quantity notes createdAt
+        id movementType reasonCode quantity notes createdAt occurredAt isBackdated
         reason { id code name category consumptionType }
         performedBy { name }
         menuItemId orderItemId
@@ -314,7 +316,7 @@ export const addStockService = async (input) => {
     `
     mutation($input: AddStockInput!) {
       addStock(input: $input) {
-        id movementType reason quantity createdAt
+        id movementType reason quantity createdAt occurredAt isBackdated
       }
     }
   `,
@@ -327,6 +329,7 @@ export const addStockService = async (input) => {
         expenseItemId:     input.expense_item_id || null,
         notes:             input.notes || null,
         packaging:         input.packaging || null,
+        occurredAt:        input.occurred_at || null,
       },
     }
   );
@@ -342,7 +345,7 @@ export const removeStockService = async (input) => {
     `
     mutation($input: RemoveStockInput!) {
       removeStock(input: $input) {
-        id movementType reason quantity createdAt
+        id movementType reason quantity createdAt occurredAt isBackdated
       }
     }
   `,
@@ -353,6 +356,7 @@ export const removeStockService = async (input) => {
         reason:    input.reason,
         notes:     input.notes || null,
         packaging: input.packaging || null,
+        occurredAt: input.occurred_at || null,
       },
     }
   );

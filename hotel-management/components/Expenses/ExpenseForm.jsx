@@ -20,8 +20,11 @@ import { Ionicons } from "@expo/vector-icons";
 import { useExpenses }  from "../../context/ExpensesContext";
 import { useInventory } from "../../context/InventoryContext";
 import { useOffline }    from "../../context/OfflineContext";
+import { useAuth }       from "../../context/AuthContext";
 import { useTheme }     from "../../hooks/useTheme";
 import SearchSuggestions from "../common/SearchSuggestions";
+import BackdatePicker    from "../common/BackdatePicker";
+import { canBackdate, PERMISSIONS } from "../../utils/permissions";
 import {
   suggestCategoryService,
 } from "../../services/inventoryService";
@@ -32,7 +35,9 @@ export default function ExpenseForm({ onClose }) {
   const { createExpense, notifyMenuOfNewProduct, expenses, suppliers } = useExpenses();
   const { products, loadProducts, serverCategories, createCategory, updateReorderLevel } = useInventory();
   const { isOnline } = useOffline();
+  const { permissions, roles } = useAuth();
   const { colors } = useTheme();
+  const canBackdateExpense = canBackdate(permissions, roles, PERMISSIONS.EXPENSES_BACKDATE);
 
   const [form, setForm] = useState({
     supplier_name: "",
@@ -44,6 +49,7 @@ export default function ExpenseForm({ onClose }) {
     purchase_date: "",
     is_overhead:   false,
   });
+  const [expenseDate, setExpenseDate] = useState(null); // ISO datetime or null = today
   const [submitting, setSubmitting] = useState(false);
 
   // ── Category suggestion state ────────────────────────
@@ -419,6 +425,9 @@ export default function ExpenseForm({ onClose }) {
       return Alert.alert("Validation", "Amount paid cannot exceed total price.");
 
     setSubmitting(true);
+    const expenseIsBackdated = Boolean(
+      expenseDate && new Date(expenseDate).toDateString() !== new Date().toDateString()
+    );
     const purchase = {
         item_name:     form.item_name.trim(),
         supplier_name: form.supplier_name.trim() || null,
@@ -427,6 +436,8 @@ export default function ExpenseForm({ onClose }) {
         is_overhead:   form.is_overhead,
         amount_paid:   paid,
         packaging:     matchedProduct ? (selectedPackaging || null) : null,
+        expense_date:  expenseDate ? expenseDate.slice(0, 10) : null,
+        is_backdated:  expenseIsBackdated,
       };
     if (form.is_overhead) return commitPurchase({ ...purchase, inventory_action: "NONE" });
     const matched = products.find((p) => p.name?.trim().toLowerCase() === form.item_name.trim().toLowerCase());
@@ -644,6 +655,15 @@ export default function ExpenseForm({ onClose }) {
               onSubmitEditing={submit}
             />
           </View>
+
+          {canBackdateExpense && (
+            <BackdatePicker
+              label="Expense date"
+              value={expenseDate}
+              onChange={setExpenseDate}
+              allowTime={false}
+            />
+          )}
 
           <Text style={[styles.fieldLabel, { color: colors.tabBarInactive, marginTop: 14 }]}>
             Supplier  <Text style={styles.optionalTag}>(optional)</Text>

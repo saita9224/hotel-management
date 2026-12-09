@@ -17,6 +17,8 @@ export class ExpenseModel extends Model {
   @field('balance') balance;
   @field('is_fully_paid') isFullyPaid;
   @field('supplier_name') supplierName;
+  @field('expense_date') expenseDate;
+  @field('is_backdated') isBackdated;
   @date('created_at') createdAt;
   @date('updated_at') updatedAt;
   @field('synced') synced;

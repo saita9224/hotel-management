@@ -38,11 +38,28 @@ export const hasAllPermissions = (permissions, required) => {
 export const PERMISSIONS = {
   POS_VIEW_ORDERS: "pos.view_orders",
   POS_MANAGE_MENU: "pos.manage_menu",
+  POS_BACKDATE: "pos.backdate",
+  EXPENSES_BACKDATE: "expenses.backdate",
+  INVENTORY_BACKDATE: "inventory.backdate",
   INVENTORY_PRODUCT_VIEW: "inventory.product.view",
   INVENTORY_PRODUCT_MANAGE: "inventory.product.manage",
   INVENTORY_STOCK_VIEW: "inventory.stock.view",
   INVENTORY_STOCK_MANAGE_REASONS: "inventory.stock.manage_reasons",
   INVENTORY_STOCK_VERIFY_MOVEMENTS: "inventory.stock.verify_movements",
+};
+
+/**
+ * Check whether the user may record a transaction on a past business date.
+ * Mirrors the backend rule: the app's "*.backdate" permission, or Admin role.
+ * @param {string[]} permissions - permission codes from AuthContext
+ * @param {string[]} roles - role names from AuthContext
+ * @param {string} permissionCode - e.g. PERMISSIONS.EXPENSES_BACKDATE
+ * @returns {boolean}
+ */
+export const canBackdate = (permissions, roles, permissionCode) => {
+  const isAdmin = Array.isArray(roles) &&
+    roles.some((r) => String(r).toLowerCase() === "admin");
+  return isAdmin || hasPermission(permissions, permissionCode);
 };
 
 /**

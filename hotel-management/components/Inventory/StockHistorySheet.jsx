@@ -90,11 +90,12 @@ export default function StockHistorySheet({ visible, product, onClose }) {
             {item.notes ? ` — ${item.notes}` : ""}
           </Text>
           <Text style={{ color: colors.tabBarInactive, fontSize: 12, marginTop: 2 }}>
-            {new Date(item.created_at).toLocaleDateString("en-US", {
+            {new Date(item.occurred_at || item.occurredAt || item.created_at).toLocaleDateString("en-US", {
               day: "numeric", month: "short", year: "numeric",
             })}
             {"  •  "}{item.performed_by}
             {item.reason?.category && `  •  ${item.reason.category}`}
+            {(item.is_backdated || item.isBackdated) && "  •  BACKDATED"}
           </Text>
           <VerificationBadge
             requiresVerification={item.reason?.requiresVerification}

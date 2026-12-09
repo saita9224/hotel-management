@@ -645,7 +645,7 @@ export const InventoryProvider = ({ children }) => {
   // ADD STOCK
   // =====================================================
 
-  const addStock = async (productId, quantity, reason, funded_by_business, notes, packaging = null, forceOffline = false) => {
+  const addStock = async (productId, quantity, reason, funded_by_business, notes, packaging = null, occurredAt = null, forceOffline = false) => {
     const product = products.find((p) => String(p.id) === String(productId));
     const factor = packagingFactor(product, packaging);
     const baseQty = Number(quantity) * factor;
@@ -657,6 +657,7 @@ export const InventoryProvider = ({ children }) => {
         funded_by_business,
         notes,
         packaging: packaging || null,
+        occurred_at: occurredAt || null,
       });
       await refreshQueueCount();
       
@@ -680,10 +681,11 @@ export const InventoryProvider = ({ children }) => {
         funded_by_business: funded_by_business ?? true,
         notes,
         packaging:          packaging || null,
+        occurred_at:        occurredAt || null,
       });
       await loadProducts();
     } catch (error) {
-      if (isNetworkError(error)) return addStock(productId, quantity, reason, funded_by_business, notes, packaging, true);
+      if (isNetworkError(error)) return addStock(productId, quantity, reason, funded_by_business, notes, packaging, occurredAt, true);
       throw error;
     }
   };
@@ -692,7 +694,7 @@ export const InventoryProvider = ({ children }) => {
   // DEDUCT STOCK
   // =====================================================
 
-  const deductStock = async (productId, quantity, reason, notes, packaging = null, forceOffline = false) => {
+  const deductStock = async (productId, quantity, reason, notes, packaging = null, occurredAt = null, forceOffline = false) => {
     const product = products.find((p) => String(p.id) === String(productId));
     const factor = packagingFactor(product, packaging);
     const baseQty = Number(quantity) * factor;
@@ -703,6 +705,7 @@ export const InventoryProvider = ({ children }) => {
         reason,
         notes,
         packaging: packaging || null,
+        occurred_at: occurredAt || null,
       });
       await refreshQueueCount();
       
@@ -719,10 +722,10 @@ export const InventoryProvider = ({ children }) => {
       return;
     }
     try {
-      await removeStockService({ product_id: productId, quantity, reason, notes, packaging: packaging || null });
+      await removeStockService({ product_id: productId, quantity, reason, notes, packaging: packaging || null, occurred_at: occurredAt || null });
       await loadProducts();
     } catch (error) {
-      if (isNetworkError(error)) return deductStock(productId, quantity, reason, notes, packaging, true);
+      if (isNetworkError(error)) return deductStock(productId, quantity, reason, notes, packaging, occurredAt, true);
       throw error;
     }
   };

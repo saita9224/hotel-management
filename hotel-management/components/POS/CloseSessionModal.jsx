@@ -15,6 +15,7 @@ import {
   TouchableWithoutFeedback,
   ActivityIndicator,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useTheme } from "../../hooks/useTheme";
@@ -29,6 +30,7 @@ const formatKES = (v) =>
 export default function CloseSessionModal({ visible, onClose }) {
   const { colors } = useTheme();
   const { session, closeSession, getSummary, loadCashPosition } = usePOS();
+  const insets = useSafeAreaInsets();
   const [closingCash, setClosingCash] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [cashPos, setCashPos] = useState(null);
@@ -114,7 +116,7 @@ export default function CloseSessionModal({ visible, onClose }) {
             <View style={styles.backdropTouchArea} />
           </TouchableWithoutFeedback>
 
-          <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border, paddingBottom: Math.max(insets.bottom + 12, Platform.OS === "ios" ? 34 : 24) }]}>
             <View style={styles.handleRow}>
               <View style={[styles.handle, { backgroundColor: colors.border }]} />
             </View>

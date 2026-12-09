@@ -204,9 +204,20 @@ export async function localProductPerformance(startDate, endDate, limit = 20) {
 }
 
 // ── EXPENSE REPORT ────────────────────────────────────────────────────
-// Parity: expenses by created_at in range; total_paid = expense_payments
-// by paid_at in range (independent of expense date);
-// outstanding = total_expenses - total_paid; supplier null → "No Supplier".
+// Parity: expenses by expense_date (business date) in range, falling back
+// to created_at; total_paid = expense_payments by paid_at in range
+// (independent of expense date); outstanding = total_expenses - total_paid;
+// supplier null → "No Supplier".
+
+// expense_date is a YYYY-MM-DD string; convert to ms at local midnight.
+const expenseDateMs = (e) => {
+  const d = e.expenseDate || e.expense_date;
+  if (d) {
+    const ms = new Date(`${String(d).slice(0, 10)}T00:00:00`).getTime();
+    if (Number.isFinite(ms)) return ms;
+  }
+  return toMs(e.createdAt);
+};
 
 export async function localExpenseReport(startDate, endDate) {
   const [startMs, endMs] = rangeBounds(startDate, endDate);
@@ -218,7 +229,7 @@ export async function localExpenseReport(startDate, endDate) {
   const suppliers = new Map();
 
   for (const e of expenses) {
-    const created = toMs(e.createdAt);
+    const created = expenseDateMs(e);
     if (!inRange(created, startMs, endMs)) continue;
     const total = num(e.totalPrice);
     totalExpenses += total;
@@ -315,6 +326,7 @@ export async function localStockHealth(startDate, endDate) {
       quantity: qty,
       movementType: type === "REMOVE_STOCK" ? "OUT" : "IN",
       reason: payload.reason ?? null,
+      occurredAt: toMs(payload.occurred_at) ?? toMs(q.createdAt),
       createdAt: toMs(q.createdAt),
     });
   }
@@ -349,7 +361,7 @@ export async function localStockHealth(startDate, endDate) {
   const period = new Map();
   const usage = new Map();
   for (const m of movements) {
-    const created = toMs(m.createdAt);
+    const created = toMs(m.occurredAt) ?? toMs(m.createdAt);
     const pid = m.productId != null ? String(m.productId) : null;
     if (!pid) continue;
     const qty = num(m.quantity);

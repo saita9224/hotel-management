@@ -204,6 +204,8 @@ export const ExpensesProvider = ({ children }) => {
         balance: balance,
         is_fully_paid: isFullyPaid,
         created_at: new Date().toISOString(),
+        expense_date: input.expense_date || null,
+        is_backdated: Boolean(input.is_backdated),
         supplier_name: input.supplier_name || "",
       };
 
@@ -219,6 +221,8 @@ export const ExpensesProvider = ({ children }) => {
         balance: balance,
         is_fully_paid: isFullyPaid,
         supplier_name: input.supplier_name || "",
+        expense_date: input.expense_date || null,
+        is_backdated: Boolean(input.is_backdated),
         synced: false,
       });
       
@@ -246,9 +250,9 @@ export const ExpensesProvider = ({ children }) => {
   // PAY BALANCE
   // =====================================================
 
-  const payBalance = async (expenseId, amount, forceOffline = false) => {
+  const payBalance = async (expenseId, amount, paidAt = null, forceOffline = false) => {
     if (forceOffline || !isOnline) {
-      const { clientId } = await enqueueMutation("PAY_BALANCE", { expenseId, amount });
+      const { clientId } = await enqueueMutation("PAY_BALANCE", { expenseId, amount, paid_at: paidAt || null });
       await refreshQueueCount();
 
       // Record a local expense_payments row so pull-applied aggregates stay consistent
@@ -256,7 +260,8 @@ export const ExpensesProvider = ({ children }) => {
         id: clientId,
         expense_id: String(expenseId),
         amount: Number(amount),
-        paid_at: new Date().toISOString(),
+        paid_at: paidAt || new Date().toISOString(),
+        is_backdated: Boolean(paidAt && new Date(paidAt).toDateString() !== new Date().toDateString()),
         synced: false,
       }).catch((e) => console.warn("Failed to persist offline expense payment:", e));
 
@@ -273,10 +278,10 @@ export const ExpensesProvider = ({ children }) => {
       return;
     }
     try {
-      await payBalanceService(expenseId, amount);
+      await payBalanceService(expenseId, amount, paidAt);
       await loadExpenses();
     } catch (error) {
-      if (isNetworkError(error)) return payBalance(expenseId, amount, true);
+      if (isNetworkError(error)) return payBalance(expenseId, amount, paidAt, true);
       throw error;
     }
   };

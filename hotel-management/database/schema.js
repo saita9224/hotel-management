@@ -2,7 +2,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 10, // v10: stock_movement_reasons reason_products/client_id (offline reason CRUD); v9: receipts refunded_at/cogs
+  version: 11, // v11: backdating — expenses.expense_date/is_backdated, stock_movements.occurred_at/is_backdated, cash_movements/expense_payments.is_backdated; v10: stock_movement_reasons reason_products/client_id (offline reason CRUD); v9: receipts refunded_at/cogs
 
   tables: [
     tableSchema({
@@ -80,6 +80,8 @@ export default appSchema({
         { name: 'balance', type: 'number' },
         { name: 'is_fully_paid', type: 'boolean' },
         { name: 'supplier_name', type: 'string', isOptional: true },
+        { name: 'expense_date', type: 'string', isOptional: true }, // YYYY-MM-DD business date
+        { name: 'is_backdated', type: 'boolean', isOptional: true },
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
         { name: 'synced', type: 'boolean' },
@@ -337,6 +339,7 @@ export default appSchema({
         { name: 'expense_payment_id',  type: 'string', isOptional: true },
         { name: 'salary_payment_id',   type: 'string', isOptional: true },
         { name: 'occurred_at',         type: 'number', isOptional: true },
+        { name: 'is_backdated',        type: 'boolean', isOptional: true },
         { name: 'created_at',          type: 'number' },
         { name: 'synced',              type: 'boolean' },
       ],
@@ -351,6 +354,7 @@ export default appSchema({
         { name: 'paid_by_id',    type: 'string', isOptional: true },
         { name: 'pos_session_id', type: 'string', isOptional: true },
         { name: 'paid_at',       type: 'number', isOptional: true },
+        { name: 'is_backdated',  type: 'boolean', isOptional: true },
         { name: 'synced',        type: 'boolean' },
       ],
     }),
@@ -362,6 +366,8 @@ export default appSchema({
         { name: 'movement_type', type: 'string' }, // IN, OUT
         { name: 'reason',        type: 'string', isOptional: true },
         { name: 'notes',         type: 'string', isOptional: true },
+        { name: 'occurred_at',   type: 'number', isOptional: true },
+        { name: 'is_backdated',  type: 'boolean', isOptional: true },
         { name: 'created_at',    type: 'number' },
         { name: 'synced',        type: 'boolean' },
       ],

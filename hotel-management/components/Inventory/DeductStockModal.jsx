@@ -13,21 +13,26 @@ import {
   ScrollView,
   Alert,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useInventory } from "../../context/InventoryContext";
 import { useTheme } from "../../hooks/useTheme";
 import { useAuth } from "../../context/AuthContext";
-import { hasPermission } from "../../utils/permissions";
+import { hasPermission, canBackdate, PERMISSIONS } from "../../utils/permissions";
+import BackdatePicker from "../common/BackdatePicker";
 
 export default function DeductStockModal({ visible, product, onClose }) {
   const { deductStock, getReasonsForDirection } = useInventory();
-  const { permissions } = useAuth();
+  const { permissions, roles } = useAuth();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const canBackdateStock = canBackdate(permissions, roles, PERMISSIONS.INVENTORY_BACKDATE);
 
   const [quantity, setQuantity] = useState("");
   const [reason, setReason] = useState(null); // Will store reason object
   const [notes, setNotes] = useState("");
   const [packaging, setPackaging] = useState(null); // sale-unit label or null = base
+  const [occurredAt, setOccurredAt] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Get OUT reasons from context
@@ -52,6 +57,7 @@ export default function DeductStockModal({ visible, product, onClose }) {
     setReason(null);
     setNotes("");
     setPackaging(null);
+    setOccurredAt(null);
     onClose?.();
   };
 
@@ -79,7 +85,7 @@ export default function DeductStockModal({ visible, product, onClose }) {
 
     try {
       setSubmitting(true);
-      await deductStock(product.id, qty, reason.code, notes || null, packaging);
+      await deductStock(product.id, qty, reason.code, notes || null, packaging, occurredAt);
       handleClose();
     } catch (err) {
       Alert.alert("Error", err?.message || "Failed to deduct stock.");
@@ -96,7 +102,7 @@ export default function DeductStockModal({ visible, product, onClose }) {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.overlay}
       >
-        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border, paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
 
           {/* Handle */}
           <View style={styles.handleRow}>
@@ -222,6 +228,15 @@ export default function DeductStockModal({ visible, product, onClose }) {
                 );
               })}
             </ScrollView>
+          )}
+
+          {/* Backdate */}
+          {canBackdateStock && (
+            <BackdatePicker
+              label="Movement date"
+              value={occurredAt}
+              onChange={setOccurredAt}
+            />
           )}
 
           {/* Notes */}

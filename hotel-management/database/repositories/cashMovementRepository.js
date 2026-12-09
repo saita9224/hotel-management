@@ -16,6 +16,7 @@ const normalize = (m) => ({
   expense_payment_id: m.expensePaymentId || null,
   salary_payment_id: m.salaryPaymentId || null,
   occurred_at: m.occurredAt ? new Date(m.occurredAt).toISOString() : null,
+  is_backdated: Boolean(m.isBackdated),
   created_at: m.createdAt ? new Date(m.createdAt).toISOString() : null,
   synced: Boolean(m.synced),
 });
@@ -50,6 +51,7 @@ export const CashMovementRepository = {
         r.expensePaymentId = data.expense_payment_id ? String(data.expense_payment_id) : null;
         r.salaryPaymentId = data.salary_payment_id ? String(data.salary_payment_id) : null;
         r.occurredAt = data.occurred_at ? new Date(data.occurred_at).getTime() : Date.now();
+        r.isBackdated = Boolean(data.is_backdated ?? data.isBackdated ?? false);
         r.createdAt = Date.now();
         r.synced = Boolean(data.synced ?? false);
       });

@@ -12,5 +12,6 @@ export class ExpensePaymentModel extends Model {
   @field('paid_by_id') paidById;
   @field('pos_session_id') posSessionId;
   @date('paid_at') paidAt;
+  @field('is_backdated') isBackdated;
   @field('synced') synced;
 }

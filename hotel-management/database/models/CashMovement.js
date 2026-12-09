@@ -17,6 +17,7 @@ export class CashMovementModel extends Model {
   @field('expense_payment_id') expensePaymentId;
   @field('salary_payment_id') salaryPaymentId;
   @date('occurred_at') occurredAt;
+  @field('is_backdated') isBackdated;
   @date('created_at') createdAt;
   @field('synced') synced;
 }

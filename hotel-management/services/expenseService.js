@@ -21,6 +21,8 @@ const normalizeExpense = (e) => ({
   balance: Number(e.balance ?? 0),
   is_fully_paid: e.isFullyPaid,
   created_at: e.createdAt,
+  expense_date: e.expenseDate ?? null,
+  is_backdated: Boolean(e.isBackdated),
 });
 
 const normalizePayment = (p) => ({
@@ -51,6 +53,8 @@ export const fetchAllExpenses = async () => {
         balance
         isFullyPaid
         createdAt
+        expenseDate
+        isBackdated
         supplier { id name }
       }
     }
@@ -119,6 +123,8 @@ export const fetchExpensesBySupplier = async (supplierId) => {
         balance
         isFullyPaid
         createdAt
+        expenseDate
+        isBackdated
         supplier { id name }
       }
     }
@@ -147,6 +153,8 @@ export const fetchExpensesByItem = async (itemName) => {
         balance
         isFullyPaid
         createdAt
+        expenseDate
+        isBackdated
         supplier { id name }
       }
     }
@@ -175,6 +183,8 @@ export const fetchExpensesByProduct = async (productId) => {
         balance
         isFullyPaid
         createdAt
+        expenseDate
+        isBackdated
         supplier { id name }
       }
     }
@@ -202,6 +212,8 @@ export const fetchExpenseDetails = async (expenseId) => {
           unitPrice
           totalPrice
           createdAt
+          expenseDate
+          isBackdated
           supplier { id name }
         }
         payments {
@@ -246,6 +258,7 @@ export const createExpenseService = async (input) => {
     amountPaid: Number(input.amount_paid || 0),
     productClientId: input.product_client_id || null,
     packaging: input.packaging || null,
+    expenseDate: input.expense_date || null,
   };
 
   const data = await graphqlRequest(
@@ -261,6 +274,8 @@ export const createExpenseService = async (input) => {
           balance
           isFullyPaid
           createdAt
+          expenseDate
+          isBackdated
           supplier { id name }
         }
         matchedProduct {
@@ -297,7 +312,7 @@ export const createExpenseService = async (input) => {
 // PAY BALANCE
 // ======================================================
 
-export const payBalanceService = async (expenseId, amount) => {
+export const payBalanceService = async (expenseId, amount, paidAt = null) => {
   if (!expenseId) throw new Error("Expense ID is required");
   if (!amount || Number(amount) <= 0)
     throw new Error("Payment must be greater than zero");
@@ -310,6 +325,7 @@ export const payBalanceService = async (expenseId, amount) => {
         amountPaid
         balance
         isFullyPaid
+        isBackdated
       }
     }
   `,
@@ -317,6 +333,7 @@ export const payBalanceService = async (expenseId, amount) => {
       data: {
         expenseId: parseInt(expenseId, 10),
         amount: Number(amount),
+        paidAt: paidAt || null,
       },
     }
   );

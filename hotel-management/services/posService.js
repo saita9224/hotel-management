@@ -144,6 +144,7 @@ const normalizeCashMovement = (m) => ({
   notes:          m.notes ?? null,
   receipt_id:     m.receiptId ?? null,
   occurred_at:    m.occurredAt ?? null,
+  is_backdated:   Boolean(m.isBackdated),
   recorded_by:    m.recordedBy ?? null,
 });
 
@@ -587,13 +588,14 @@ export const recordCashMovementService = async ({
   pos_session_id = null,
   reference = null,
   notes = null,
+  occurred_at = null,
   clientId = null,
 }) => {
   const data = await graphqlRequest(
     `mutation($input: CashMovementInput!) {
       recordCashMovement(input: $input) {
         id clientId direction category amount method
-        reference notes occurredAt posSessionId receiptId
+        reference notes occurredAt isBackdated posSessionId receiptId
         recordedBy { id name }
       }
     }`,
@@ -606,6 +608,7 @@ export const recordCashMovementService = async ({
         posSessionId:  pos_session_id ? String(pos_session_id) : null,
         reference:     reference ?? null,
         notes:         notes ?? "",
+        occurredAt:    occurred_at || null,
         clientId:      clientId ?? null,
       },
     }
@@ -624,7 +627,7 @@ export const fetchCashMovements = async ({
     `query($posSessionId: ID, $direction: String, $category: String, $limit: Int, $offset: Int) {
       cashMovements(posSessionId: $posSessionId, direction: $direction, category: $category, limit: $limit, offset: $offset) {
         id clientId direction category amount method
-        reference notes occurredAt posSessionId receiptId
+        reference notes occurredAt isBackdated posSessionId receiptId
         recordedBy { id name }
       }
     }`,

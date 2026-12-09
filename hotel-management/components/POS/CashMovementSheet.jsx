@@ -20,6 +20,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useTheme } from "../../hooks/useTheme";
 import { usePOS } from "../../context/POSContext";
+import { useAuth } from "../../context/AuthContext";
+import BackdatePicker from "../common/BackdatePicker";
+import { canBackdate, PERMISSIONS } from "../../utils/permissions";
 
 const formatKES = (v) =>
   Number(v || 0).toLocaleString("en-KE", {
@@ -52,6 +55,8 @@ export default function CashMovementSheet({ visible, onClose, initialDirection =
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { session, recordCashMovement, loadCashMovements, loadCashPosition } = usePOS();
+  const { permissions, roles } = useAuth();
+  const canBackdateCash = canBackdate(permissions, roles, PERMISSIONS.POS_BACKDATE);
 
   const [direction, setDirection]   = useState(initialDirection);
   const [category, setCategory]     = useState(initialDirection === "IN" ? "SAFE_DROP" : "OWNER_DRAW");
@@ -59,6 +64,7 @@ export default function CashMovementSheet({ visible, onClose, initialDirection =
   const [method, setMethod]         = useState("CASH");
   const [reference, setReference]   = useState("");
   const [notes, setNotes]           = useState("");
+  const [occurredAt, setOccurredAt] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   const categories = direction === "IN" ? IN_CATEGORIES : OUT_CATEGORIES;
@@ -80,6 +86,7 @@ export default function CashMovementSheet({ visible, onClose, initialDirection =
     setMethod("CASH");
     setReference("");
     setNotes("");
+    setOccurredAt(null);
   };
 
   const handleClose = () => {
@@ -124,6 +131,8 @@ export default function CashMovementSheet({ visible, onClose, initialDirection =
                 method,
                 reference: reference.trim() || null,
                 notes: notes.trim() || null,
+                occurred_at: occurredAt || null,
+                is_backdated: Boolean(occurredAt),
               });
               reset();
               onClose();
@@ -287,6 +296,15 @@ export default function CashMovementSheet({ visible, onClose, initialDirection =
               onChangeText={setReference}
               autoCapitalize="none"
             />
+
+            {/* Backdate */}
+            {canBackdateCash && (
+              <BackdatePicker
+                label="Movement date"
+                value={occurredAt}
+                onChange={setOccurredAt}
+              />
+            )}
 
             {/* Notes */}
             <Text style={[styles.label, { color: colors.tabBarInactive }]}>Notes (optional)</Text>

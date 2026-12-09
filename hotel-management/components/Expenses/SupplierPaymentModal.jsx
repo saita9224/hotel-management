@@ -6,16 +6,23 @@ import {
   StyleSheet, KeyboardAvoidingView, Platform,
   FlatList, Alert, ActivityIndicator, ScrollView,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useExpenses } from "../../context/ExpensesContext";
+import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../hooks/useTheme";  // 👈 removed fonts
-import { payBalanceService } from "../../services/expenseService";
+import BackdatePicker from "../common/BackdatePicker";
+import { canBackdate, PERMISSIONS } from "../../utils/permissions";
 
 export default function SupplierPaymentModal({ visible, onClose, supplierName, unpaidExpenses }) {
-  const { loadExpenses } = useExpenses();
+  const { loadExpenses, payBalance } = useExpenses();
+  const { permissions, roles } = useAuth();
   const { colors } = useTheme();  // 👈 removed fonts
+  const canBackdatePayment = canBackdate(permissions, roles, PERMISSIONS.EXPENSES_BACKDATE);
+  const insets = useSafeAreaInsets();
 
   const [amount, setAmount] = useState("");
+  const [paidAt, setPaidAt] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   const totalOutstanding = useMemo(() =>
@@ -37,7 +44,7 @@ export default function SupplierPaymentModal({ visible, onClose, supplierName, u
     return splits;
   }, [amount, unpaidExpenses]);
 
-  const handleClose = () => { setAmount(""); onClose(); };
+  const handleClose = () => { setAmount(""); setPaidAt(null); onClose(); };
 
   const handleSubmit = async () => {
     const value = Number(amount || 0);
@@ -47,7 +54,7 @@ export default function SupplierPaymentModal({ visible, onClose, supplierName, u
     try {
       setSubmitting(true);
       for (const split of splitPreview) {
-        if (split.toPay > 0) await payBalanceService(split.id, split.toPay);
+        if (split.toPay > 0) await payBalance(split.id, split.toPay, paidAt);
       }
       await loadExpenses();
       handleClose();
@@ -61,7 +68,7 @@ export default function SupplierPaymentModal({ visible, onClose, supplierName, u
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20} style={styles.overlay}>
-        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border, paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.text }]}>Pay Supplier</Text>  {/* 👈 removed fontFamily */}
@@ -79,6 +86,14 @@ export default function SupplierPaymentModal({ visible, onClose, supplierName, u
               Total Outstanding: KES {totalOutstanding.toFixed(2)}
             </Text>
           </View>
+
+          {canBackdatePayment && (
+            <BackdatePicker
+              label="Payment date"
+              value={paidAt}
+              onChange={setPaidAt}
+            />
+          )}
 
           <Text style={[styles.label, { color: colors.tabBarInactive }]}>Amount to Pay</Text>
           <TextInput

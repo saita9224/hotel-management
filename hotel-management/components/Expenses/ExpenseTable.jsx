@@ -90,9 +90,9 @@ export default function ExpenseTable({ onPayBalance, onSupplierPress }) {
       }
     };
 
-    // Step 1: group expenses by purchase date
+    // Step 1: group expenses by business date (expense_date), falling back to created_at
     expenses.forEach((e) => {
-      const key = toDateKey(e.created_at || e.createdAt);
+      const key = toDateKey(e.expense_date || e.expenseDate || e.created_at || e.createdAt);
       ensureGroup(key);
       groups[key].entries.push(e);
       groups[key].total_same_day_paid += safeNumber(e.amount_paid ?? e.amountPaid);
@@ -103,6 +103,7 @@ export default function ExpenseTable({ onPayBalance, onSupplierPress }) {
       const paidKey = toDateKey(p.paid_at || p.paidAt);
       const matchedExpense = expenses.find((e) => String(e.id) === String(p.expense_id || p.expenseId));
       const purchaseKey = toDateKey(
+        matchedExpense?.expense_date || matchedExpense?.expenseDate ||
         matchedExpense?.created_at || matchedExpense?.createdAt || p.paid_at || p.paidAt
       );
 
@@ -114,7 +115,8 @@ export default function ExpenseTable({ onPayBalance, onSupplierPress }) {
     });
 
     Object.values(groups).forEach((g) => {
-      g.entries.sort((a, b) => new Date(b.created_at || b.createdAt || 0) - new Date(a.created_at || a.createdAt || 0));
+      const entryDate = (e) => new Date(e.expense_date || e.expenseDate || e.created_at || e.createdAt || 0);
+      g.entries.sort((a, b) => entryDate(b) - entryDate(a));
       g.balance_payments.sort((a, b) => new Date(b.paid_at || b.paidAt || 0) - new Date(a.paid_at || a.paidAt || 0));
     });
 
@@ -142,9 +144,16 @@ export default function ExpenseTable({ onPayBalance, onSupplierPress }) {
           <Text style={[styles.entryTitle, { color: colors.text }]}>
             {entry.item_name}
           </Text>
-          <Text style={{ color: statusColor, fontWeight: "600", fontSize: 12 }}>
-            {"#" + entry.id}
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            {(entry.is_backdated || entry.isBackdated) && (
+              <View style={{ backgroundColor: "#FF9F0A18", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                <Text style={{ color: "#FF9F0A", fontSize: 10, fontWeight: "700" }}>BACKDATED</Text>
+              </View>
+            )}
+            <Text style={{ color: statusColor, fontWeight: "600", fontSize: 12 }}>
+              {"#" + entry.id}
+            </Text>
+          </View>
         </View>
 
         <Text style={{ color: colors.tabBarInactive, marginTop: 4, fontSize: 13 }}>

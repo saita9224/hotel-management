@@ -333,6 +333,11 @@ function CashMovementRow({ item, colors }) {
               <Text style={{ color: "#FF9F0A", fontWeight: "700", fontSize: 10 }}>SYNC</Text>
             </View>
           )}
+          {(item.is_backdated || item.isBackdated) && (
+            <View style={[styles.statusBadge, { backgroundColor: "#FF9F0A20" }]}>
+              <Text style={{ color: "#FF9F0A", fontWeight: "700", fontSize: 10 }}>BACKDATED</Text>
+            </View>
+          )}
           <Text style={{ color, fontWeight: "700", fontSize: 15 }}>
             {isIn ? "+" : "−"}KES {formatKES(item.amount)}
           </Text>

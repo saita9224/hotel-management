@@ -8,6 +8,8 @@ const normalize = (m) => ({
   movement_type: m.movementType || null,
   reason: m.reason || null,
   notes: m.notes || null,
+  occurred_at: m.occurredAt ? new Date(m.occurredAt).toISOString() : null,
+  is_backdated: Boolean(m.isBackdated),
   created_at: m.createdAt ? new Date(m.createdAt).toISOString() : null,
   synced: Boolean(m.synced),
 });
@@ -28,6 +30,8 @@ export const StockMovementRepository = {
         r.movementType = data.movement_type ?? null;
         r.reason = data.reason ?? null;
         r.notes = data.notes ?? null;
+        r.occurredAt = data.occurred_at ? new Date(data.occurred_at).getTime() : null;
+        r.isBackdated = Boolean(data.is_backdated ?? data.isBackdated ?? false);
         r.createdAt = data.created_at ? new Date(data.created_at).getTime() : Date.now();
         r.synced = Boolean(data.synced ?? false);
       });

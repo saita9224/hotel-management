@@ -359,6 +359,37 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    {
+      toVersion: 11,
+      steps: [
+        addColumns({
+          table: 'expenses',
+          columns: [
+            { name: 'expense_date', type: 'string', isOptional: true },
+            { name: 'is_backdated', type: 'boolean', isOptional: true },
+          ],
+        }),
+        addColumns({
+          table: 'stock_movements',
+          columns: [
+            { name: 'occurred_at',  type: 'number', isOptional: true },
+            { name: 'is_backdated', type: 'boolean', isOptional: true },
+          ],
+        }),
+        addColumns({
+          table: 'cash_movements',
+          columns: [
+            { name: 'is_backdated', type: 'boolean', isOptional: true },
+          ],
+        }),
+        addColumns({
+          table: 'expense_payments',
+          columns: [
+            { name: 'is_backdated', type: 'boolean', isOptional: true },
+          ],
+        }),
+      ],
+    },
   ],
 });
 

@@ -10,6 +10,8 @@ export class StockMovementModel extends Model {
   @field('movement_type') movementType;
   @field('reason') reason;
   @field('notes') notes;
+  @date('occurred_at') occurredAt;
+  @field('is_backdated') isBackdated;
   @date('created_at') createdAt;
   @field('synced') synced;
 }
