@@ -84,9 +84,37 @@ function authError(errors) {
 
 // ─────────────────────────────────────────────────────────────
 // CORE FETCH
+//
+// - 20s timeout via AbortController so a hung socket can't stall
+//   sync/pull indefinitely.
+// - Bounded retry (2 extra attempts, exponential backoff) for
+//   transient network failures only — GraphQL errors and auth
+//   errors are never retried here.
+// - In-flight dedup: identical concurrent queries share one request.
 // ─────────────────────────────────────────────────────────────
 
-async function _fetch(url, query, variables = {}, token = null, schemaName = null) {
+const REQUEST_TIMEOUT_MS = 20000;
+const MAX_RETRIES = 2;
+const RETRY_BASE_DELAY_MS = 500;
+
+const inFlightRequests = new Map();
+
+function isTransientNetworkError(error) {
+  const msg = String(error?.message ?? "").toLowerCase();
+  return (
+    error?.name === "AbortError" ||
+    msg.includes("network request failed") ||
+    msg.includes("failed to fetch") ||
+    msg.includes("network error") ||
+    msg.includes("timeout")
+  );
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function _fetchOnce(url, query, variables, token, schemaName) {
   const headers = {
     "Content-Type": "application/json",
   };
@@ -101,15 +129,33 @@ async function _fetch(url, query, variables = {}, token = null, schemaName = nul
     headers["X-Tenant"] = schemaName;
   }
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ query, variables }),
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ query, variables }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    clearTimeout(timeoutId);
+    if (error?.name === "AbortError") {
+      throw new Error(`Request timed out after ${REQUEST_TIMEOUT_MS}ms`);
+    }
+    throw error;
+  }
+  clearTimeout(timeoutId);
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`Network error: ${response.status}`);
+    const err = new Error(`Network error: ${response.status}`);
+    err.status = response.status;
+    // 5xx and 429 are transient; 4xx are not.
+    err.isTransient = response.status >= 500 || response.status === 429;
+    throw err;
   }
 
   const json = await response.json();
@@ -123,6 +169,35 @@ async function _fetch(url, query, variables = {}, token = null, schemaName = nul
   }
 
   return json.data;
+}
+
+async function _fetch(url, query, variables = {}, token = null, schemaName = null) {
+  // Dedup identical in-flight requests (same url+query+variables+token).
+  const dedupKey = `${url}|${token ?? ""}|${schemaName ?? ""}|${query}|${JSON.stringify(variables)}`;
+  const existing = inFlightRequests.get(dedupKey);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    let lastError;
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      try {
+        return await _fetchOnce(url, query, variables, token, schemaName);
+      } catch (error) {
+        lastError = error;
+        const retryable =
+          error?.isAuthError !== true &&
+          (isTransientNetworkError(error) || error?.isTransient === true);
+        if (!retryable || attempt === MAX_RETRIES) break;
+        await sleep(RETRY_BASE_DELAY_MS * 2 ** attempt);
+      }
+    }
+    throw lastError;
+  })().finally(() => {
+    inFlightRequests.delete(dedupKey);
+  });
+
+  inFlightRequests.set(dedupKey, promise);
+  return promise;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -251,7 +326,19 @@ export async function restRequest(url, options = {}) {
     if (token) headers.Authorization = `Bearer ${token}`;
     if (schemaName) headers["X-Tenant"] = schemaName;
 
-    const response = await fetch(url, { ...options, headers });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch(url, { ...options, headers, signal: controller.signal });
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        throw new Error(`Request timed out after ${REQUEST_TIMEOUT_MS}ms`);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (response.status === 401) {
       const err = new Error("Unauthorized");
@@ -281,11 +368,24 @@ export async function graphqlUploadRequest(query, variables = {}, fileMap = {}) 
     formData.append("map", JSON.stringify(map));
 
     fileKeys.forEach((key) => {
-      const fileObj = fileMap[key].file;
-      formData.append(key, fileObj);
-    });
-
-    const headers = {};
+      conscontrollet = new AbortControll r();
+    conft timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let resileOb;
+   jtry {
+      response  = fileMap[key].file;
+        formData.append(key, fileObj);
+      });
+  
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        throw new Error(`Request timed out after ${REQUEST_TIMEOUT_MS}ms`);
+      }
+      throw error;
+    c finally {
+      clearTimeout(timeoutIdon
+    }st headers = {};
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }

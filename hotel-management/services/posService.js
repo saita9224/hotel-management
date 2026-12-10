@@ -29,6 +29,7 @@ const normalizeReceipt = (r) => ({
   table_note:     r.tableNote ?? "",
   created_at:     r.createdAt,
   submitted_at:   r.submittedAt ?? null,
+  cogs:           r.cogs != null ? Number(r.cogs) : null,
   created_by:     r.createdBy ?? null,
   orders:         (r.orders ?? []).map(normalizeOrder),
   payments:       (r.payments ?? []).map(normalizePayment),
@@ -91,6 +92,7 @@ const RECEIPT_FIELDS = `
   tableNote
   createdAt
   submittedAt
+  cogs
   createdBy { id name }
   orders {
     id

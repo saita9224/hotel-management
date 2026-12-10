@@ -393,10 +393,15 @@ const migrations = schemaMigrations({
   ],
 });
 
+// JSI is opt-in: enable with EXPO_PUBLIC_WATERMELON_JSI=true in a
+// dev-client/production build after verifying stability. Defaults to false
+// to avoid JSI fallback warnings during JS dev bundling (Expo Go / Metro).
+const WATERMELON_JSI = process.env.EXPO_PUBLIC_WATERMELON_JSI === "true";
+
 const adapter = new SQLiteAdapter({
   schema,
   migrations,
-  jsi: false, // Set to false to avoid JSI fallback warnings during JS dev bundling
+  jsi: WATERMELON_JSI,
   onSetUpError: (error) => {
     console.error("WatermelonDB setup failed (migration/schema error):", error);
   },

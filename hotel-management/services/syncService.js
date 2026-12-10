@@ -308,16 +308,217 @@ async function applyDeletedRows(table, ids = []) {
   }
 }
 
+// ── Table-driven registry for simple appliers ─────────────────────────
+// Each entry describes one synced table: the WatermelonDB table name, the
+// changes key, whether deleted ids are handled, and how to map a server
+// row onto a local record. Complex appliers (products, receipts, orders,
+// payments, expenses, menu items, sessions, reasons, contracts, and the
+// aggregate-recomputing payment appliers) stay as dedicated functions.
+
+const APPLIERS = [
+  {
+    key: "categories",
+    table: "categories",
+    deleted: true,
+    label: "category",
+    assign: (r, c) => {
+      r.name = c.name;
+      r.updatedAt = toMs(c.updated_at);
+      r.synced = true;
+    },
+  },
+  {
+    key: "menu_categories",
+    table: "menu_categories",
+    deleted: true,
+    label: "menu category",
+    assign: (r, mc) => {
+      r.key = mc.key;
+      r.label = mc.label;
+      r.createdAt = toMs(mc.created_at);
+      r.updatedAt = toMs(mc.updated_at);
+      r.synced = true;
+    },
+  },
+  {
+    key: "credit_accounts",
+    table: "credit_accounts",
+    deleted: true,
+    label: "credit account",
+    assign: (r, c) => {
+      r.receiptId = c.receipt_id ? String(c.receipt_id) : null;
+      r.customerName = c.customer_name ?? "";
+      r.customerPhone = c.customer_phone ?? null;
+      r.creditAmount = Number(c.credit_amount ?? 0);
+      r.dueDate = c.due_date ?? null;
+      r.isSettled = Boolean(c.is_settled);
+      r.settledAt = toMs(c.settled_at);
+      r.createdAt = toMs(c.created_at);
+      r.updatedAt = toMs(c.updated_at);
+      r.synced = true;
+    },
+  },
+  {
+    key: "cash_movements",
+    table: "cash_movements",
+    deleted: false,
+    label: "cash movement",
+    assign: (r, cm) => {
+      r.posSessionId = cm.pos_session_id ? String(cm.pos_session_id) : null;
+      r.recordedById = cm.recorded_by_id ? String(cm.recorded_by_id) : null;
+      r.direction = cm.direction;
+      r.category = cm.category;
+      r.amount = Number(cm.amount ?? 0);
+      r.method = cm.method ?? null;
+      r.reference = cm.reference ?? null;
+      r.notes = cm.notes ?? null;
+      r.receiptId = cm.receipt_id ? String(cm.receipt_id) : null;
+      r.expensePaymentId = cm.expense_payment_id ? String(cm.expense_payment_id) : null;
+      r.salaryPaymentId = cm.salary_payment_id ? String(cm.salary_payment_id) : null;
+      r.occurredAt = toMs(cm.occurred_at);
+      r.isBackdated = Boolean(cm.is_backdated);
+      r.createdAt = toMs(cm.created_at);
+      r.synced = true;
+    },
+  },
+  {
+    key: "stock_movements",
+    table: "stock_movements",
+    deleted: false,
+    label: "stock movement",
+    assign: (r, sm) => {
+      r.productId = sm.product_id ? String(sm.product_id) : null;
+      r.quantity = Number(sm.quantity ?? 0);
+      r.movementType = sm.movement_type ?? null;
+      r.reason = sm.reason ?? null;
+      r.notes = sm.notes ?? null;
+      r.occurredAt = toMs(sm.occurred_at);
+      r.isBackdated = Boolean(sm.is_backdated);
+      r.createdAt = toMs(sm.created_at);
+      r.synced = true;
+    },
+  },
+  {
+    key: "attendance_records",
+    table: "attendance",
+    deleted: false,
+    label: "attendance",
+    assign: (r, ar) => {
+      r.employeeId = ar.employee_id ? String(ar.employee_id) : null;
+      r.employeeName = ar.employee_name ?? r.employeeName ?? "";
+      r.date = ar.date ?? null;
+      r.checkInTime = ar.time_in ?? ar.check_in_time ?? null;
+      r.checkOutTime = ar.time_out ?? ar.check_out_time ?? null;
+      r.checkinClientId = ar.checkin_client_id ?? null;
+      r.checkoutClientId = ar.checkout_client_id ?? null;
+      r.timeIn = ar.time_in ?? null;
+      r.timeOut = ar.time_out ?? null;
+      r.source = ar.source ?? null;
+      r.notes = ar.notes ?? null;
+      r.recordedById = ar.recorded_by_id ? String(ar.recorded_by_id) : null;
+      r.status = ar.status ?? "PRESENT";
+      r.createdAt = toMs(ar.created_at) ?? Date.now();
+      r.updatedAt = toMs(ar.updated_at) ?? Date.now();
+      r.synced = true;
+    },
+  },
+  {
+    key: "leave_requests",
+    table: "leave_requests",
+    deleted: false,
+    label: "leave request",
+    assign: (r, lr) => {
+      r.employeeId = lr.employee_id ? String(lr.employee_id) : null;
+      r.employeeName = lr.employee_name ?? r.employeeName ?? "";
+      r.leaveType = lr.leave_type ?? null;
+      r.startDate = lr.start_date ?? null;
+      r.endDate = lr.end_date ?? null;
+      r.reason = lr.reason ?? null;
+      r.reviewedById = lr.reviewed_by_id ? String(lr.reviewed_by_id) : null;
+      r.reviewedAt = toMs(lr.reviewed_at);
+      r.reviewNotes = lr.review_notes ?? null;
+      r.status = lr.status ?? "PENDING";
+      r.createdAt = toMs(lr.created_at) ?? Date.now();
+      r.updatedAt = toMs(lr.updated_at) ?? Date.now();
+      r.synced = true;
+    },
+  },
+  {
+    key: "salary_records",
+    table: "salary_records",
+    deleted: false,
+    label: "salary record",
+    assign: (r, sr) => {
+      r.employeeId = sr.employee_id ? String(sr.employee_id) : null;
+      r.employeeName = sr.employee_name ?? r.employeeName ?? "";
+      r.periodYear = sr.period_year ?? r.periodYear ?? null;
+      r.periodMonth = sr.period_month ?? r.periodMonth ?? null;
+      r.baseMonthly = Number(sr.base_monthly ?? r.baseMonthly ?? 0);
+      r.workingDays = Number(sr.working_days ?? r.workingDays ?? 0);
+      r.daysPresent = Number(sr.days_present ?? r.daysPresent ?? 0);
+      r.daysOnLeave = Number(sr.days_on_leave ?? r.daysOnLeave ?? 0);
+      r.grossAmount = Number(sr.gross_amount ?? r.grossAmount ?? 0);
+      r.deductions = Number(sr.deductions ?? r.deductions ?? 0);
+      r.netAmount = Number(sr.net_amount ?? r.netAmount ?? 0);
+      r.totalPaid = Number(sr.total_paid ?? r.totalPaid ?? 0);
+      r.balance = Number(sr.balance ?? r.balance ?? 0);
+      r.approvedById = sr.approved_by_id ? String(sr.approved_by_id) : null;
+      r.approvedAt = toMs(sr.approved_at);
+      r.status = sr.status ?? "DRAFT";
+      r.createdAt = toMs(sr.created_at) ?? Date.now();
+      r.updatedAt = toMs(sr.updated_at) ?? Date.now();
+      r.synced = true;
+    },
+  },
+  {
+    key: "employees",
+    table: "employees",
+    deleted: true,
+    label: "employee",
+    assign: (r, e, isUpdate) => {
+      if (e.name != null) r.name = e.name;
+      r.email = e.email ?? null;
+      r.phone = e.phone ?? null;
+      r.isActive = e.is_active != null ? Boolean(e.is_active) : (isUpdate ? r.isActive : true);
+      if (!isUpdate) {
+        r.role = e.role || "EMPLOYEE";
+        r.permissions = JSON.stringify(e.permissions || []);
+      }
+      r.createdAt = toMs(e.created_at) ?? Date.now();
+      r.updatedAt = Date.now();
+      r.synced = true;
+    },
+  },
+];
+
+// Generic applier for registry entries: upsert each created/updated row via
+// applySyncedRow, then apply deletes when the entry opts in.
+async function applySimpleDelta(changes, def) {
+  const t = changes[def.key];
+  if (!t) return;
+  for (const row of [...(t.created || []), ...(t.updated || [])]) {
+    try {
+      await applySyncedRow(def.table, row, (r, isUpdate) => def.assign(r, row, isUpdate));
+    } catch (e) {
+      console.warn(`Failed to apply ${def.label} delta:`, row.id, e);
+    }
+  }
+  if (def.deleted) {
+    await applyDeletedRows(def.table, t.deleted || []);
+  }
+}
+
 // ── Per-table appliers ────────────────────────────────────────────────
 
-// Returns true if the product has local stock impact that the server
+// Returns the set of product IDs that have local stock impact the server
 // doesn't know about yet: pending/failed stock mutations in the queue,
 // or unsynced POS sale deductions (order_items with synced=false).
-// In that case the server-sent current_stock would regress the local
-// balance, so applyProducts keeps the local value instead.
-async function hasPendingStockImpact(productId) {
-  if (productId == null) return false;
-  const pid = String(productId);
+// Built ONCE per pull — previously this scanned the whole mutation_queue
+// and order_items tables for every product in the delta (O(products ×
+// queue size)). In that case the server-sent current_stock would regress
+// the local balance, so applyProducts keeps the local value instead.
+async function buildPendingStockImpactSet() {
+  const impacted = new Set();
   try {
     const queueItems = await database
       .get("mutation_queue")
@@ -327,22 +528,44 @@ async function hasPendingStockImpact(productId) {
       if (!["ADD_STOCK", "REMOVE_STOCK", "ADD_STOCK_FROM_EXPENSE"].includes(q.mutationType)) continue;
       try {
         const payload = JSON.parse(q.payload);
-        if (String(payload.product_id) === pid) return true;
+        if (payload.product_id != null) impacted.add(String(payload.product_id));
       } catch {}
     }
     const unsyncedItems = await database
       .get("order_items")
-      .query(Q.where("product_id", pid), Q.where("synced", false))
+      .query(Q.where("synced", false))
       .fetch();
-    return unsyncedItems.length > 0;
-  } catch {
-    return false;
+    for (const item of unsyncedItems) {
+      if (item.product_id != null) impacted.add(String(item.product_id));
+    }
+  } catch (e) {
+    console.warn("Failed to build pending stock impact set:", e);
   }
+  return impacted;
 }
 
-async function applyProducts(changes) {
+async function applyProducts(changes, ctx = {}) {
   const t = changes.products;
   if (!t) return;
+  // Per-pull lookups built once in applyServerChanges: pending stock
+  // impact set and expenses grouped by product_id (for pendingLocal FK
+  // rewrites). Fall back to building them here if called standalone.
+  const pendingStockIds = ctx.pendingStockIds ?? await buildPendingStockImpactSet();
+  let expensesByProductId = ctx.expensesByProductId;
+  if (!expensesByProductId) {
+    expensesByProductId = new Map();
+    try {
+      const allExpenses = await ExpenseRepository.findAll();
+      for (const expense of allExpenses) {
+        if (expense.product_id == null) continue;
+        const key = String(expense.product_id);
+        if (!expensesByProductId.has(key)) expensesByProductId.set(key, []);
+        expensesByProductId.get(key).push(expense);
+      }
+    } catch (e) {
+      console.warn("Failed to preload expenses for product swap:", e);
+    }
+  }
   for (const p of [...(t.created || []), ...(t.updated || [])]) {
     try {
       const existing = await ProductRepository.findById(p.id);
@@ -351,8 +574,8 @@ async function applyProducts(changes) {
         : null;
       // Guard: don't let the server balance clobber local stock that
       // already reflects offline deductions not yet pushed.
-      const pendingStock = await hasPendingStockImpact(p.id)
-        || (pendingLocal ? await hasPendingStockImpact(pendingLocal.id) : false);
+      const pendingStock = pendingStockIds.has(String(p.id))
+        || (pendingLocal ? pendingStockIds.has(String(pendingLocal.id)) : false);
       const serverStock = Number(p.current_stock ?? 0);
       const safeStock = pendingStock
         ? (existing?.current_stock ?? pendingLocal?.current_stock ?? serverStock)
@@ -386,11 +609,9 @@ async function applyProducts(changes) {
         });
       }
       if (pendingLocal) {
-        const localExpenses = await ExpenseRepository.findAll();
-        for (const expense of localExpenses) {
-          if (String(expense.product_id) === String(pendingLocal.id)) {
-            await ExpenseRepository.update(expense.id, { product_id: p.id });
-          }
+        const linkedExpenses = expensesByProductId.get(String(pendingLocal.id)) || [];
+        for (const expense of linkedExpenses) {
+          await ExpenseRepository.update(expense.id, { product_id: p.id });
         }
         await ProductRepository.delete(pendingLocal.id);
       }
@@ -398,42 +619,6 @@ async function applyProducts(changes) {
       console.warn("Failed to apply product delta:", p.id, e);
     }
   }
-}
-
-async function applyCategories(changes) {
-  const t = changes.categories;
-  if (!t) return;
-  for (const c of [...(t.created || []), ...(t.updated || [])]) {
-    try {
-      await applySyncedRow("categories", c, (r) => {
-        r.name = c.name;
-        r.updatedAt = toMs(c.updated_at);
-        r.synced = true;
-      });
-    } catch (e) {
-      console.warn("Failed to apply category delta:", c.id, e);
-    }
-  }
-  await applyDeletedRows("categories", t.deleted || []);
-}
-
-async function applyMenuCategories(changes) {
-  const t = changes.menu_categories;
-  if (!t) return;
-  for (const mc of [...(t.created || []), ...(t.updated || [])]) {
-    try {
-      await applySyncedRow("menu_categories", mc, (r) => {
-        r.key = mc.key;
-        r.label = mc.label;
-        r.createdAt = toMs(mc.created_at);
-        r.updatedAt = toMs(mc.updated_at);
-        r.synced = true;
-      });
-    } catch (e) {
-      console.warn("Failed to apply menu category delta:", mc.id, e);
-    }
-  }
-  await applyDeletedRows("menu_categories", t.deleted || []);
 }
 
 async function applyMenuItems(changes) {
@@ -636,58 +821,6 @@ async function applyPayments(changes) {
   }
 }
 
-async function applyCreditAccounts(changes) {
-  const t = changes.credit_accounts;
-  if (!t) return;
-  for (const c of [...(t.created || []), ...(t.updated || [])]) {
-    try {
-      await applySyncedRow("credit_accounts", c, (r) => {
-        r.receiptId = c.receipt_id ? String(c.receipt_id) : null;
-        r.customerName = c.customer_name ?? "";
-        r.customerPhone = c.customer_phone ?? null;
-        r.creditAmount = Number(c.credit_amount ?? 0);
-        r.dueDate = c.due_date ?? null;
-        r.isSettled = Boolean(c.is_settled);
-        r.settledAt = toMs(c.settled_at);
-        r.createdAt = toMs(c.created_at);
-        r.updatedAt = toMs(c.updated_at);
-        r.synced = true;
-      });
-    } catch (e) {
-      console.warn("Failed to apply credit account delta:", c.id, e);
-    }
-  }
-  await applyDeletedRows("credit_accounts", t.deleted || []);
-}
-
-async function applyCashMovements(changes) {
-  const t = changes.cash_movements;
-  if (!t) return;
-  for (const cm of [...(t.created || []), ...(t.updated || [])]) {
-    try {
-      await applySyncedRow("cash_movements", cm, (r) => {
-        r.posSessionId = cm.pos_session_id ? String(cm.pos_session_id) : null;
-        r.recordedById = cm.recorded_by_id ? String(cm.recorded_by_id) : null;
-        r.direction = cm.direction;
-        r.category = cm.category;
-        r.amount = Number(cm.amount ?? 0);
-        r.method = cm.method ?? null;
-        r.reference = cm.reference ?? null;
-        r.notes = cm.notes ?? null;
-        r.receiptId = cm.receipt_id ? String(cm.receipt_id) : null;
-        r.expensePaymentId = cm.expense_payment_id ? String(cm.expense_payment_id) : null;
-        r.salaryPaymentId = cm.salary_payment_id ? String(cm.salary_payment_id) : null;
-        r.occurredAt = toMs(cm.occurred_at);
-        r.isBackdated = Boolean(cm.is_backdated);
-        r.createdAt = toMs(cm.created_at);
-        r.synced = true;
-      });
-    } catch (e) {
-      console.warn("Failed to apply cash movement delta:", cm.id, e);
-    }
-  }
-}
-
 async function applyExpensePayments(changes) {
   const t = changes.expense_payments;
   if (!t) return;
@@ -710,13 +843,30 @@ async function applyExpensePayments(changes) {
       console.warn("Failed to apply expense payment delta:", ep.id, e);
     }
   }
-  // Recompute expense payment aggregates from local expense_payments
+  // Recompute expense payment aggregates — one batched query for all
+  // touched expenses instead of fetching the whole table per expense.
+  const touchedIds = [...touchedExpenses];
+  const paymentsByExpense = new Map();
+  if (touchedIds.length > 0) {
+    try {
+      const rows = await database
+        .get("expense_payments")
+        .query(Q.where("expense_id", Q.oneOf(touchedIds)))
+        .fetch();
+      for (const row of rows) {
+        const key = String(row.expenseId);
+        if (!paymentsByExpense.has(key)) paymentsByExpense.set(key, []);
+        paymentsByExpense.get(key).push(row);
+      }
+    } catch (e) {
+      console.warn("Failed to batch-fetch expense payments:", e);
+    }
+  }
   for (const expenseId of touchedExpenses) {
     try {
       const expense = await ExpenseRepository.findById(expenseId);
       if (!expense) continue;
-      const payments = await database.get('expense_payments').query().fetch()
-        .then((rows) => rows.filter((r) => String(r.expenseId) === expenseId));
+      const payments = paymentsByExpense.get(expenseId) || [];
       const paid = payments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
       const total = Number(expense.total_price ?? expense.totalPrice ?? 0);
       await ExpenseRepository.update(expenseId, {
@@ -753,28 +903,6 @@ async function applyExpenses(changes) {
       if (pendingLocal) await ExpenseRepository.delete(pendingLocal.id);
     } catch (err) {
       console.warn("Failed to apply expense delta:", e.id, err);
-    }
-  }
-}
-
-async function applyStockMovements(changes) {
-  const t = changes.stock_movements;
-  if (!t) return;
-  for (const sm of [...(t.created || []), ...(t.updated || [])]) {
-    try {
-      await applySyncedRow("stock_movements", sm, (r) => {
-        r.productId = sm.product_id ? String(sm.product_id) : null;
-        r.quantity = Number(sm.quantity ?? 0);
-        r.movementType = sm.movement_type ?? null;
-        r.reason = sm.reason ?? null;
-        r.notes = sm.notes ?? null;
-        r.occurredAt = toMs(sm.occurred_at);
-        r.isBackdated = Boolean(sm.is_backdated);
-        r.createdAt = toMs(sm.created_at);
-        r.synced = true;
-      });
-    } catch (e) {
-      console.warn("Failed to apply stock movement delta:", sm.id, e);
     }
   }
 }
@@ -865,118 +993,6 @@ async function applyStockMovementReasons(changes) {
   }
 }
 
-async function applyAttendance(changes) {
-  const t = changes.attendance_records;
-  if (!t) return;
-  for (const ar of [...(t.created || []), ...(t.updated || [])]) {
-    try {
-      await applySyncedRow("attendance", ar, (r) => {
-        r.employeeId = ar.employee_id ? String(ar.employee_id) : null;
-        r.employeeName = ar.employee_name ?? r.employeeName ?? "";
-        r.date = ar.date ?? null;
-        r.checkInTime = ar.time_in ?? ar.check_in_time ?? null;
-        r.checkOutTime = ar.time_out ?? ar.check_out_time ?? null;
-        r.checkinClientId = ar.checkin_client_id ?? null;
-        r.checkoutClientId = ar.checkout_client_id ?? null;
-        r.timeIn = ar.time_in ?? null;
-        r.timeOut = ar.time_out ?? null;
-        r.source = ar.source ?? null;
-        r.notes = ar.notes ?? null;
-        r.recordedById = ar.recorded_by_id ? String(ar.recorded_by_id) : null;
-        r.status = ar.status ?? "PRESENT";
-        r.createdAt = toMs(ar.created_at) ?? Date.now();
-        r.updatedAt = toMs(ar.updated_at) ?? Date.now();
-        r.synced = true;
-      });
-    } catch (e) {
-      console.warn("Failed to apply attendance delta:", ar.id, e);
-    }
-  }
-}
-
-async function applyLeaveRequests(changes) {
-  const t = changes.leave_requests;
-  if (!t) return;
-  for (const lr of [...(t.created || []), ...(t.updated || [])]) {
-    try {
-      await applySyncedRow("leave_requests", lr, (r) => {
-        r.employeeId = lr.employee_id ? String(lr.employee_id) : null;
-        r.employeeName = lr.employee_name ?? r.employeeName ?? "";
-        r.leaveType = lr.leave_type ?? null;
-        r.startDate = lr.start_date ?? null;
-        r.endDate = lr.end_date ?? null;
-        r.reason = lr.reason ?? null;
-        r.reviewedById = lr.reviewed_by_id ? String(lr.reviewed_by_id) : null;
-        r.reviewedAt = toMs(lr.reviewed_at);
-        r.reviewNotes = lr.review_notes ?? null;
-        r.status = lr.status ?? "PENDING";
-        r.createdAt = toMs(lr.created_at) ?? Date.now();
-        r.updatedAt = toMs(lr.updated_at) ?? Date.now();
-        r.synced = true;
-      });
-    } catch (e) {
-      console.warn("Failed to apply leave request delta:", lr.id, e);
-    }
-  }
-}
-
-async function applySalaryRecords(changes) {
-  const t = changes.salary_records;
-  if (!t) return;
-  for (const sr of [...(t.created || []), ...(t.updated || [])]) {
-    try {
-      await applySyncedRow("salary_records", sr, (r) => {
-        r.employeeId = sr.employee_id ? String(sr.employee_id) : null;
-        r.employeeName = sr.employee_name ?? r.employeeName ?? "";
-        r.periodYear = sr.period_year ?? r.periodYear ?? null;
-        r.periodMonth = sr.period_month ?? r.periodMonth ?? null;
-        r.baseMonthly = Number(sr.base_monthly ?? r.baseMonthly ?? 0);
-        r.workingDays = Number(sr.working_days ?? r.workingDays ?? 0);
-        r.daysPresent = Number(sr.days_present ?? r.daysPresent ?? 0);
-        r.daysOnLeave = Number(sr.days_on_leave ?? r.daysOnLeave ?? 0);
-        r.grossAmount = Number(sr.gross_amount ?? r.grossAmount ?? 0);
-        r.deductions = Number(sr.deductions ?? r.deductions ?? 0);
-        r.netAmount = Number(sr.net_amount ?? r.netAmount ?? 0);
-        r.totalPaid = Number(sr.total_paid ?? r.totalPaid ?? 0);
-        r.balance = Number(sr.balance ?? r.balance ?? 0);
-        r.approvedById = sr.approved_by_id ? String(sr.approved_by_id) : null;
-        r.approvedAt = toMs(sr.approved_at);
-        r.status = sr.status ?? "DRAFT";
-        r.createdAt = toMs(sr.created_at) ?? Date.now();
-        r.updatedAt = toMs(sr.updated_at) ?? Date.now();
-        r.synced = true;
-      });
-    } catch (e) {
-      console.warn("Failed to apply salary record delta:", sr.id, e);
-    }
-  }
-}
-
-async function applyEmployees(changes) {
-  const t = changes.employees;
-  if (!t) return;
-  for (const e of [...(t.created || []), ...(t.updated || [])]) {
-    try {
-      await applySyncedRow("employees", e, (r, isUpdate) => {
-        if (e.name != null) r.name = e.name;
-        r.email = e.email ?? null;
-        r.phone = e.phone ?? null;
-        r.isActive = e.is_active != null ? Boolean(e.is_active) : (isUpdate ? r.isActive : true);
-        if (!isUpdate) {
-          r.role = e.role || "EMPLOYEE";
-          r.permissions = JSON.stringify(e.permissions || []);
-        }
-        r.createdAt = toMs(e.created_at) ?? Date.now();
-        r.updatedAt = Date.now();
-        r.synced = true;
-      });
-    } catch (err) {
-      console.warn("Failed to apply employee delta:", e.id, err);
-    }
-  }
-  await applyDeletedRows("employees", t.deleted || []);
-}
-
 async function applyEmployeeContracts(changes) {
   const t = changes.employee_contracts;
   if (!t) return;
@@ -1011,11 +1027,28 @@ async function applySalaryPayments(changes) {
       console.warn("Failed to apply salary payment delta:", sp.id, e);
     }
   }
-  // Recompute salary record paid/balance aggregates
+  // Recompute salary record paid/balance aggregates — one batched query
+  // for all touched records instead of fetching the whole table per record.
+  const touchedRecordIds = [...touchedRecords];
+  const paymentsByRecord = new Map();
+  if (touchedRecordIds.length > 0) {
+    try {
+      const rows = await database
+        .get("salary_payments")
+        .query(Q.where("salary_record_id", Q.oneOf(touchedRecordIds)))
+        .fetch();
+      for (const row of rows) {
+        const key = String(row.salaryRecordId);
+        if (!paymentsByRecord.has(key)) paymentsByRecord.set(key, []);
+        paymentsByRecord.get(key).push(row);
+      }
+    } catch (e) {
+      console.warn("Failed to batch-fetch salary payments:", e);
+    }
+  }
   for (const recordId of touchedRecords) {
     try {
-      const payments = await database.get('salary_payments').query().fetch()
-        .then((rows) => rows.filter((r) => String(r.salaryRecordId) === recordId));
+      const payments = paymentsByRecord.get(recordId) || [];
       const paid = payments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
       const record = await findLocalById("salary_records", recordId);
       if (record) {
@@ -1037,26 +1070,52 @@ async function applySalaryPayments(changes) {
 export async function applyServerChanges(changes) {
   if (!changes) return;
 
-  await applyProducts(changes);
-  await applyCategories(changes);
-  await applyMenuCategories(changes);
+  // Shared per-pull context: built once, reused by appliers that need
+  // cross-row lookups (products stock-impact guard + expense FK rewrites).
+  const ctx = {};
+  if (changes.products) {
+    ctx.pendingStockIds = await buildPendingStockImpactSet();
+    const expensesByProductId = new Map();
+    try {
+      const allExpenses = await ExpenseRepository.findAll();
+      for (const expense of allExpenses) {
+        if (expense.product_id == null) continue;
+        const key = String(expense.product_id);
+        if (!expensesByProductId.has(key)) expensesByProductId.set(key, []);
+        expensesByProductId.get(key).push(expense);
+      }
+    } catch (e) {
+      console.warn("Failed to preload expenses for product swap:", e);
+    }
+    ctx.expensesByProductId = expensesByProductId;
+  }
+
+  // Registry-driven appliers, invoked at their original positions to
+  // preserve foreign-key ordering (e.g. categories before products' FKs,
+  // credit_accounts/cash_movements after payments, employees last).
+  const byKey = Object.fromEntries(APPLIERS.map((d) => [d.key, d]));
+  const applyByKey = (key) => applySimpleDelta(changes, byKey[key]);
+
+  await applyProducts(changes, ctx);
+  await applyByKey("categories");
+  await applyByKey("menu_categories");
   await applyMenuItems(changes);
   await applyPosSessions(changes);
   await applyReceipts(changes);
   await applyOrders(changes);
   await applyOrderItems(changes);
   await applyPayments(changes);
-  await applyCreditAccounts(changes);
-  await applyCashMovements(changes);
+  await applyByKey("credit_accounts");
+  await applyByKey("cash_movements");
   await applyExpenses(changes);
   await applyExpensePayments(changes);
-  await applyStockMovements(changes);
+  await applyByKey("stock_movements");
   await applyStockMovementReasons(changes);
-  await applyAttendance(changes);
-  await applyLeaveRequests(changes);
-  await applySalaryRecords(changes);
+  await applyByKey("attendance_records");
+  await applyByKey("leave_requests");
+  await applyByKey("salary_records");
   await applySalaryPayments(changes);
-  await applyEmployees(changes);
+  await applyByKey("employees");
   await applyEmployeeContracts(changes);
 }
 

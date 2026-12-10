@@ -774,6 +774,7 @@ export const POSProvider = ({ children }) => {
         balance: receipt.balance,
         table_note: receipt.table_note,
         submitted_at: receipt.submitted_at,
+        cogs: receipt.cogs,
         created_by: createdById,
         synced,
       });
@@ -789,6 +790,7 @@ export const POSProvider = ({ children }) => {
         status: receipt.status,
         table_note: receipt.table_note,
         submitted_at: receipt.submitted_at,
+        cogs: receipt.cogs,
         created_by: createdById,
         created_at: receipt.created_at,
         synced,

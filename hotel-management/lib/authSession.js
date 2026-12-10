@@ -52,13 +52,33 @@ export async function handleAuthFailure() {
 }
 
 const PIN_HASH_KEY = "pinHash";
+const PIN_SALT_KEY = "pinSalt";
 const PIN_ATTEMPTS_KEY = "pinFailedAttempts";
 const PIN_LOCKOUT_UNTIL_KEY = "pinLockoutUntil";
 
 const MAX_PIN_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 5 * 60 * 1000; // 5 minutes
 
+// Per-install random salt so short PINs aren't trivially rainbow-tabled.
+// Stored separately in SecureStore; the hash is SHA256(salt + pin).
+async function getOrCreatePinSalt() {
+  let salt = await SecureStore.getItemAsync(PIN_SALT_KEY);
+  if (!salt) {
+    const bytes = await Crypto.getRandomBytesAsync(16);
+    salt = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    await SecureStore.setItemAsync(PIN_SALT_KEY, salt);
+  }
+  return salt;
+}
+
 async function hashPin(pin) {
+  const salt = await getOrCreatePinSalt();
+  return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `${salt}:${pin}`);
+}
+
+// Legacy unsalted hash (pre-salt installs). Only used to verify an old
+// stored hash once, then the PIN is re-saved with a salt.
+async function legacyHashPin(pin) {
   return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, pin);
 }
 
@@ -76,6 +96,7 @@ export async function setPin(pin) {
 
 export async function clearPin() {
   await SecureStore.deleteItemAsync(PIN_HASH_KEY).catch(() => {});
+  await SecureStore.deleteItemAsync(PIN_SALT_KEY).catch(() => {});
   await SecureStore.deleteItemAsync(PIN_ATTEMPTS_KEY).catch(() => {});
   await SecureStore.deleteItemAsync(PIN_LOCKOUT_UNTIL_KEY).catch(() => {});
 }
@@ -107,6 +128,19 @@ export async function verifyPin(pin) {
     return { success: true };
   }
 
+  const attemptsRaw = await SecureStore.getItemAsync(PIN_ATTEMPTS_KEY);
+  const attempts = (attemptsRaw ? parseInt(attemptsRaw, 10) : 0) + 1;
+
+  if (attempts >= MAX_PIN_ATTEMPTS) {
+    const lockedUntilMs = Date.now() + LOCKOUT_DURATION_MS;
+    await SecureStore.setItemAsync(PIN_LOCKOUT_UNTIL_KEY, String(lockedUntilMs));
+    await SecureStore.deleteItemAsync(PIN_ATTEMPTS_KEY).catch(() => {});
+    return { success: false, lockedUntil: lockedUntilMs };
+  }
+
+  await SecureStore.setItemAsync(PIN_ATTEMPTS_KEY, String(attempts));
+  return { success: false, attemptsRemaining: MAX_PIN_ATTEMPTS - attempts };
+}
   const attemptsRaw = await SecureStore.getItemAsync(PIN_ATTEMPTS_KEY);
   const attempts = (attemptsRaw ? parseInt(attemptsRaw, 10) : 0) + 1;
 

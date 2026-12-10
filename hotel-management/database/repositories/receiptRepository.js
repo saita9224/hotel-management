@@ -84,7 +84,7 @@ export const ReceiptRepository = {
           record.createdBy = updates.created_by ?? updates.createdBy ?? null;
         }
         record.updatedAt = Date.now();
-        record.synced = updates.synced !== undefined ? Boolean(updates.synced) : false;
+        record.synced = updates.synced !== undefined ? Boolean(updates.synced) : record.synced;
       });
       return record;
     });

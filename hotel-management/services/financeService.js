@@ -88,11 +88,24 @@ export async function calculateLocalFinanceData(startDate, endDate) {
         if (!receipt || !needsRecompute.has(String(receipt.id))) continue;
 
         const qty = numLocal(item.quantity);
+        // Best-effort fallback only — receipts with stored cogs skip this.
+        // Cannot replicate backend COGS for manual menu items (stock_reason
+        // BOM consumption); menu_item_id takes precedence because order items
+        // routinely carry both IDs (product_id = menu item's linked product).
+        const hasMenu = item.menuItemId != null
+          && String(item.menuItemId) !== "0"
+          && String(item.menuItemId) !== "";
+        const hasProduct = item.productId != null
+          && String(item.productId) !== "0"
+          && String(item.productId) !== "";
         let unitCost = 0;
-        if (item.productId != null && String(item.productId) !== "0") {
-          unitCost = numLocal(productById.get(String(item.productId))?.costPerUnit);
-        } else if (item.menuItemId != null) {
+        if (hasMenu) {
           unitCost = numLocal(menuById.get(String(item.menuItemId))?.recipeCost);
+          if (!unitCost && hasProduct) {
+            unitCost = numLocal(productById.get(String(item.productId))?.costPerUnit);
+          }
+        } else if (hasProduct) {
+          unitCost = numLocal(productById.get(String(item.productId))?.costPerUnit);
         }
         cogs += qty * unitCost;
       }
