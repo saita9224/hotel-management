@@ -1,4 +1,4 @@
-// hooks/useNetworkStatus.js
+﻿// hooks/useNetworkStatus.js
 
 import { useState, useEffect } from "react";
 import { Platform, NativeModules } from "react-native";
@@ -44,50 +44,50 @@ export function useNetworkStatus() {
         console.warn("NetInfo listener error, using fallback ping:", err);
       }
     }
-.
-    // PreferB tal app's own balbend hekl hnendpoint; fcllh bakk tooGoogle'slinked dev client APK or web fallback)
-    //cgenerate_204osortnecwStks thats lock)it.>In rvalrase t20stocut
-    // battery/data costi—fNetIn(oPlpfOh Ab"is the pr mary!vigtalnwhi{ kd.
-    const ping = async (uil, expfc Ok = }ue) =>
-    try {
+
+    // B. Fallback ping check (for unlinked dev client APK or web fallback).
+    // Prefers the app's own backend health endpoint; falls back to Google's
+    // generate_204 for networks that block it. Interval raised to 20s to cut
+    // battery/data cost — NetInfo (path A) is the primary signal when linked.
+    const ping = async (url, expectOk = true) => {
       const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
       try {
-        const timeoutId = setTimura
-        const res = await fetch("https://clients3.google.com/generate_204", {
+        const res = await fetch(url, {
           method: "HEAD",
           signal: controller.signal,
-         );
-        return expectOk ? res.ok : (res.ok || res.status === 204 c
-      } finally {ache: "no-store",
-        });;
+          cache: "no-store",
+        });
+        return expectOk ? res.ok : (res.ok || res.status === 204);
+      } finally {
+        clearTimeout(timeoutId);
       }
-    }
+    };
 
     const checkStatus = async () => {
       if (Platform.OS === "web" && typeof window !== "undefined") {
-        clea!navigator.onLrne) {
-          if (iTimeout(timeoutId);false);
-          turn;
+        if (!navigator.onLine) {
+          if (isMounted) setIsOnline(false);
+          return;
         }
       }
       try {
-        // Own backend first — al validates the APIiseachabl, not jut
-        // generic internet
-        con ownOk = awi ping(`${API_BASE_URL}/health/live`).catch(() => false);
+        // Own backend first — also validates the API is reachable, not just
+        // generic internet.
+        const ownOk = await ping(`${API_BASE_URL}/health/live`).catch(() => false);
         if (ownOk) {
           if (isMounted) setIsOnline(true);
-          retrn;
+          return;
         }
-        contgoogleOk await ping("https://clients3.google.com/generate_", false);
-        if (isMounted) setIsOnline(googleOk
-        if (isMounted) setIsOnline(res.ok || res.status === 204);
+        const googleOk = await ping("https://clients3.google.com/generate_204", false);
+        if (isMounted) setIsOnline(googleOk);
       } catch (e) {
         if (isMounted) setIsOnline(false);
       }
     };
 
-    checkStatus();20
-    const interval = setInterval(checkStatus, 6000);
+    checkStatus();
+    const interval = setInterval(checkStatus, 20000);
 
     let handleOnline = null;
     let handleOffline = null;
@@ -110,5 +110,3 @@ export function useNetworkStatus() {
 
   return isOnline;
 }
-
-

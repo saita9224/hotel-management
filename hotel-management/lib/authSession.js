@@ -123,24 +123,24 @@ export async function verifyPin(pin) {
   const storedHash = await SecureStore.getItemAsync(PIN_HASH_KEY);
   const candidateHash = await hashPin(pin);
 
-  if (storedHash && candidateHash === storedHash) {
+  let matched = storedHash && candidateHash === storedHash;
+
+  // Legacy migration: an old unsalted hash won't match the salted
+  // candidate. Verify it once against the legacy hash, then re-save
+  // with a salt so subsequent logins use the salted path.
+  if (!matched && storedHash) {
+    const legacyCandidate = await legacyHashPin(pin);
+    if (legacyCandidate === storedHash) {
+      matched = true;
+      await setPin(pin).catch(() => {});
+    }
+  }
+
+  if (matched) {
     await SecureStore.deleteItemAsync(PIN_ATTEMPTS_KEY).catch(() => {});
     return { success: true };
   }
 
-  const attemptsRaw = await SecureStore.getItemAsync(PIN_ATTEMPTS_KEY);
-  const attempts = (attemptsRaw ? parseInt(attemptsRaw, 10) : 0) + 1;
-
-  if (attempts >= MAX_PIN_ATTEMPTS) {
-    const lockedUntilMs = Date.now() + LOCKOUT_DURATION_MS;
-    await SecureStore.setItemAsync(PIN_LOCKOUT_UNTIL_KEY, String(lockedUntilMs));
-    await SecureStore.deleteItemAsync(PIN_ATTEMPTS_KEY).catch(() => {});
-    return { success: false, lockedUntil: lockedUntilMs };
-  }
-
-  await SecureStore.setItemAsync(PIN_ATTEMPTS_KEY, String(attempts));
-  return { success: false, attemptsRemaining: MAX_PIN_ATTEMPTS - attempts };
-}
   const attemptsRaw = await SecureStore.getItemAsync(PIN_ATTEMPTS_KEY);
   const attempts = (attemptsRaw ? parseInt(attemptsRaw, 10) : 0) + 1;
 
