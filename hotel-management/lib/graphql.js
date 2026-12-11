@@ -368,24 +368,11 @@ export async function graphqlUploadRequest(query, variables = {}, fileMap = {}) 
     formData.append("map", JSON.stringify(map));
 
     fileKeys.forEach((key) => {
-      conscontrollet = new AbortControll r();
-    conft timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-    let resileOb;
-   jtry {
-      response  = fileMap[key].file;
-        formData.append(key, fileObj);
-      });
-  
-        signal: controller.signal,
-      });
-    } catch (error) {
-      if (error?.name === "AbortError") {
-        throw new Error(`Request timed out after ${REQUEST_TIMEOUT_MS}ms`);
-      }
-      throw error;
-    c finally {
-      clearTimeout(timeoutIdon
-    }st headers = {};
+      const fileObj = fileMap[key].file;
+      formData.append(key, fileObj);
+    });
+
+    const headers = {};
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
@@ -393,11 +380,24 @@ export async function graphqlUploadRequest(query, variables = {}, fileMap = {}) 
       headers["X-Tenant"] = schemaName;
     }
 
-    const response = await fetch(GRAPHQL_URL, {
-      method: "POST",
-      headers,
-      body: formData,
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch(GRAPHQL_URL, {
+        method: "POST",
+        headers,
+        body: formData,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        throw new Error(`Request timed out after ${REQUEST_TIMEOUT_MS}ms`);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       throw new Error(`Network error: ${response.status}`);
