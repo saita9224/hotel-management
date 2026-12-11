@@ -2,10 +2,14 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useOffline } from "../context/OfflineContext";
 import { calculateLocalFinanceData } from "../services/financeService";
+import { fetchProfitLossReportService } from "../services/reportsService";
+import { hasPermission, PERMISSIONS } from "../utils/permissions";
 
 export function useFinance(startDate, endDate, dataVersion = 0) {
   const { permissions = [], roles = [] } = useAuth();
+  const { isOnline } = useOffline();
 
   const [pnl, setPnL] = useState(null);
   const [balance, setBalance] = useState(null);
@@ -18,11 +22,12 @@ export function useFinance(startDate, endDate, dataVersion = 0) {
 
   // Check if role or permission permits viewing finance data
   const hasFinancePermission = useCallback(() => {
-    // If permissions array contains FINANCE_VIEW or user is Admin/Owner/Manager/Finance Viewer
-    if (permissions && Array.isArray(permissions)) {
-      if (permissions.includes("FINANCE_VIEW") || permissions.includes("all")) {
-        return true;
-      }
+    if (
+      hasPermission(permissions, PERMISSIONS.REPORTS_VIEW_SALES) ||
+      hasPermission(permissions, "FINANCE_VIEW") ||
+      hasPermission(permissions, "all")
+    ) {
+      return true;
     }
     const roleList = Array.isArray(roles) ? roles.map((r) => String(r).toLowerCase()) : [];
     if (
@@ -51,13 +56,30 @@ export function useFinance(startDate, endDate, dataVersion = 0) {
     setError(null);
     setPermissionDenied(false);
 
-    // Local-first: compute from WatermelonDB (kept fresh by sync pulls
-    //    and local writes via dataVersion invalidation).
     try {
       const local = await calculateLocalFinanceData(startDate, endDate);
-      setPnL(local.pnl);
       setBalance(local.balance);
       setAging(local.aging);
+
+      if (isOnline) {
+        try {
+          const remotePnL = await fetchProfitLossReportService(startDate, endDate);
+          setPnL({
+            ...local.pnl,
+            ...remotePnL,
+            period_start: startDate,
+            period_end: endDate,
+          });
+          setIsOfflineData(false);
+          setLastSynced(new Date());
+          setLoading(false);
+          return;
+        } catch (remoteErr) {
+          console.warn("Online profitLossReport failed, falling back to local:", remoteErr?.message);
+        }
+      }
+
+      setPnL(local.pnl);
       setIsOfflineData(true);
       setLastSynced(new Date());
     } catch (localErr) {
@@ -68,7 +90,7 @@ export function useFinance(startDate, endDate, dataVersion = 0) {
     }
 
     setLoading(false);
-  }, [startDate, endDate, hasFinancePermission, dataVersion]);
+  }, [startDate, endDate, hasFinancePermission, isOnline, dataVersion]);
 
   useEffect(() => {
     loadData();

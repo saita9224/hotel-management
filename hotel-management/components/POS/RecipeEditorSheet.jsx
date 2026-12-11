@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Crypto from "expo-crypto";
 
 import { useTheme } from "../../hooks/useTheme";
 import { useMenu } from "../../context/MenuContext";
@@ -185,6 +186,7 @@ export default function RecipeEditorSheet({ visible, item, onClose }) {
           recipe.map((ing) => {
             const product = products.find((p) => String(p.id) === String(ing.product_id));
             return {
+              client_id:     ing.client_id || Crypto.randomUUID(),
               product_id:    ing.product_id,
               product_name:  ing.product_name,
               unit:          ing.unit,
@@ -219,6 +221,7 @@ export default function RecipeEditorSheet({ visible, item, onClose }) {
       return [
         ...prev,
         {
+          client_id:    Crypto.randomUUID(),
           product_id:   product.id,
           product_name: product.name,
           unit:         product.unit || "",
@@ -287,12 +290,20 @@ export default function RecipeEditorSheet({ visible, item, onClose }) {
 
     try {
       setSaving(true);
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       await setMenuItemIngredients({
         item_id: item.id,
-        ingredients: ingredients.map((i) => ({
-          product_id: i.product_id,
-          quantity:  i.quantity,
-        })),
+        ingredients: ingredients.map((i) => {
+          const pid = String(i.product_id);
+          return {
+            client_id: i.client_id || Crypto.randomUUID(),
+            product_id: i.product_id,
+            ...(uuidRe.test(pid) ? { product_client_id: pid } : {}),
+            product_name: i.product_name,
+            unit: i.unit,
+            quantity: i.quantity,
+          };
+        }),
       });
       onClose();
     } catch (err) {

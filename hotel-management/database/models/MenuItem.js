@@ -16,6 +16,8 @@ export class MenuItemModel extends Model {
   @field('category') category;
   @field('has_inventory') hasInventory;
   @field('product_id') productId;
+  @field('client_id') clientId;
+  @field('stock_reason_id') stockReasonId;
   @field('is_recipe') isRecipe;
   @field('recipe_cost') recipeCost;
   @field('order_count') orderCount;

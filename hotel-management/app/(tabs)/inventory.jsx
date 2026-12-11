@@ -21,11 +21,14 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useNavigation } from "expo-router";
 
 import { useInventory } from "../../context/InventoryContext";
+import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../hooks/useTheme";
+import { hasPermission, PERMISSIONS } from "../../utils/permissions";
 
 import AddItemSheet      from "../../components/Inventory/AddItemSheet";
 import DeductStockModal  from "../../components/Inventory/DeductStockModal";
 import PackagingSheet    from "../../components/Inventory/PackagingSheet";
+import ProductCostSheet  from "../../components/Inventory/ProductCostSheet";
 import StockHistorySheet from "../../components/Inventory/StockHistorySheet";
 import StockCountScreen  from "../../components/Inventory/StockCountScreen";
 import SearchBar         from "../../components/common/SearchBar";
@@ -80,6 +83,8 @@ const toggle = StyleSheet.create({
 
 export default function InventoryScreen() {
   const { colors } = useTheme();
+  const { permissions = [] } = useAuth();
+  const canUpdateCost = hasPermission(permissions, PERMISSIONS.INVENTORY_PRODUCT_UPDATE);
   const {
     products,
     categories,
@@ -99,6 +104,7 @@ export default function InventoryScreen() {
   const [showDeduct,       setShowDeduct]       = useState(false);
   const [showHistory,      setShowHistory]      = useState(false);
   const [showPackaging,    setShowPackaging]    = useState(false);
+  const [showCost,         setShowCost]         = useState(false);
 
   const slideAnim    = useRef(new Animated.Value(SHEET_HEIGHT)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
@@ -152,11 +158,12 @@ export default function InventoryScreen() {
       if (showDeduct)   { setShowDeduct(false); return true; }
       if (showHistory)  { setShowHistory(false); return true; }
       if (showPackaging) { setShowPackaging(false); return true; }
+      if (showCost)     { setShowCost(false); return true; }
       return false;
     };
     const sub = BackHandler.addEventListener("hardwareBackPress", onBackPress);
     return () => sub.remove();
-  }, [showAddSheet, showDeduct, showHistory, showPackaging]);
+  }, [showAddSheet, showDeduct, showHistory, showPackaging, showCost]);
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
@@ -286,6 +293,15 @@ export default function InventoryScreen() {
             <Ionicons name="pricetags-outline" size={14} color={colors.tabBarInactive} />
             <Text style={{ color: colors.tabBarInactive, fontWeight: "600", fontSize: 12 }}>Units</Text>
           </TouchableOpacity>
+          {canUpdateCost && (
+            <TouchableOpacity
+              style={[styles.actionBtn, { borderColor: colors.border }]}
+              onPress={() => { setSelectedProduct(product); setShowCost(true); }}
+            >
+              <Ionicons name="cash-outline" size={14} color={colors.tabBarInactive} />
+              <Text style={{ color: colors.tabBarInactive, fontWeight: "600", fontSize: 12 }}>Cost</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     );
@@ -398,6 +414,11 @@ export default function InventoryScreen() {
         visible={showHistory}
         product={selectedProduct}
         onClose={() => { setShowHistory(false); setSelectedProduct(null); }}
+      />
+      <ProductCostSheet
+        visible={showCost}
+        product={selectedProduct}
+        onClose={() => { setShowCost(false); setSelectedProduct(null); }}
       />
     </View>
   );

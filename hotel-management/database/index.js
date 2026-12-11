@@ -390,6 +390,24 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    {
+      toVersion: 12,
+      steps: [
+        addColumns({
+          table: 'menu_items',
+          columns: [
+            { name: 'client_id',       type: 'string', isOptional: true, isIndexed: true },
+            { name: 'stock_reason_id', type: 'string', isOptional: true },
+          ],
+        }),
+        addColumns({
+          table: 'menu_item_ingredients',
+          columns: [
+            { name: 'client_id', type: 'string', isOptional: true },
+          ],
+        }),
+      ],
+    },
   ],
 });
 

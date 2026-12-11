@@ -113,13 +113,25 @@ export default function FinanceReportTab({ startDate, endDate }) {
   }
 
   // ── Calculations for P&L ──────────────────────────────────
-  const revenue = pnl?.revenue ?? 0;
+  const revenue = pnl?.net_revenue ?? pnl?.revenue ?? 0;
   const cogs = pnl?.cogs ?? 0;
-  const grossProfit = revenue - cogs;
+  const salesCogs = pnl?.sales_cogs ?? cogs;
+  const refundCogs = pnl?.refund_cogs ?? 0;
+  const grossProfit = pnl?.gross_profit ?? (revenue - cogs);
   const expenses = pnl?.expenses ?? 0;
-  const netIncome = pnl?.net_income ?? (grossProfit - expenses);
-  const grossMargin = revenue > 0 ? ((grossProfit / revenue) * 100).toFixed(1) : "0.0";
+  const inventoryLoss = pnl?.inventory_loss ?? 0;
+  const grossProfitAfterLosses = pnl?.gross_profit_after_losses ?? (grossProfit - inventoryLoss);
+  const inventoryPurchases = pnl?.inventory_purchases ?? 0;
+  const payrollTotal = pnl?.payroll_total ?? 0;
+  const netIncome = pnl?.net_income ?? (grossProfitAfterLosses - expenses - payrollTotal);
+  const grossMargin = pnl?.gross_margin_percent != null
+    ? Number(pnl.gross_margin_percent).toFixed(1)
+    : (revenue > 0 ? ((grossProfit / revenue) * 100).toFixed(1) : "0.0");
   const netMargin = revenue > 0 ? ((netIncome / revenue) * 100).toFixed(1) : "0.0";
+  const warnings = pnl?.warnings || {};
+  const zeroCogsCount = Number(warnings.receipts_with_zero_cogs ?? 0);
+  const uncostedRevenue = Number(warnings.uncosted_revenue ?? 0);
+  const uncostedLossQty = Number(warnings.uncosted_loss_quantity ?? 0);
 
   // ── Chart configuration ───────────────────────────────────
   const chartConfig = {
@@ -132,13 +144,14 @@ export default function FinanceReportTab({ startDate, endDate }) {
   };
 
   const pnlChartData = {
-    labels: ["Revenue", "COGS", "Expenses", "Net"],
+    labels: ["Revenue", "COGS", "Expenses", "Inv Loss", "Net"],
     datasets: [
       {
         data: [
           Math.max(0, revenue),
           Math.max(0, cogs),
           Math.max(0, expenses),
+          Math.max(0, inventoryLoss),
           Math.max(0, netIncome),
         ],
       },
@@ -149,6 +162,27 @@ export default function FinanceReportTab({ startDate, endDate }) {
 
   const renderPnLPanel = () => (
     <View>
+      {(zeroCogsCount > 0 || uncostedLossQty > 0) && (
+        <View style={[styles.sectionCard, { backgroundColor: "#FF9F0A18", borderColor: "#FF9F0A" }]}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 }}>
+            <Ionicons name="warning-outline" size={18} color="#FF9F0A" />
+            <Text style={{ color: "#FF9F0A", fontWeight: "700", fontSize: 13 }}>
+              Incomplete Cost Data
+            </Text>
+          </View>
+          {zeroCogsCount > 0 && (
+            <Text style={{ color: colors.text, fontSize: 12, lineHeight: 17 }}>
+              • {zeroCogsCount} receipt{zeroCogsCount === 1 ? "" : "s"} had zero COGS (KES {formatKES(uncostedRevenue)} uncosted revenue). Set product/recipe costs to improve margin accuracy.
+            </Text>
+          )}
+          {uncostedLossQty > 0 && (
+            <Text style={{ color: colors.text, fontSize: 12, lineHeight: 17, marginTop: zeroCogsCount > 0 ? 4 : 0 }}>
+              • {uncostedLossQty} lost/adjusted unit{uncostedLossQty === 1 ? "" : "s"} have no unit cost set and are excluded from Inventory Loss.
+            </Text>
+          )}
+        </View>
+      )}
+
       {/* 4 Main Summary Cards */}
       <View style={styles.cardRow}>
         <StatCard
@@ -166,7 +200,7 @@ export default function FinanceReportTab({ startDate, endDate }) {
       </View>
       <View style={[styles.cardRow, { marginTop: 10 }]}>
         <StatCard
-          label="Expenses"
+          label="Operating Expenses"
           value={`KES ${formatKES(expenses)}`}
           icon="receipt-outline"
           color="#FF453A"
@@ -179,6 +213,17 @@ export default function FinanceReportTab({ startDate, endDate }) {
           subtitle={`${netMargin}% margin`}
         />
       </View>
+      {inventoryLoss > 0 && (
+        <View style={[styles.cardRow, { marginTop: 10 }]}>
+          <StatCard
+            label="Inventory Loss"
+            value={`KES ${formatKES(inventoryLoss)}`}
+            icon="warning-outline"
+            color="#FF9F0A"
+            subtitle="Wastage, breakage & adjustments"
+          />
+        </View>
+      )}
 
       {/* Visual Chart */}
       <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -199,14 +244,23 @@ export default function FinanceReportTab({ startDate, endDate }) {
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Performance Summary</Text>
         
         <View style={styles.tableRow}>
-          <Text style={[styles.tableLabel, { color: colors.text }]}>Gross Revenue</Text>
+          <Text style={[styles.tableLabel, { color: colors.text }]}>Net Revenue</Text>
           <Text style={[styles.tableValue, { color: "#30D158" }]}>KES {formatKES(revenue)}</Text>
         </View>
 
         <View style={styles.tableRow}>
-          <Text style={[styles.tableLabel, { color: colors.text }]}>Cost of Goods Sold (COGS)</Text>
-          <Text style={[styles.tableValue, { color: "#FF9F0A" }]}>- KES {formatKES(cogs)}</Text>
+          <Text style={[styles.tableLabel, { color: colors.text }]}>
+            {refundCogs > 0 ? "Sales COGS" : "Cost of Goods Sold (COGS)"}
+          </Text>
+          <Text style={[styles.tableValue, { color: "#FF9F0A" }]}>- KES {formatKES(salesCogs)}</Text>
         </View>
+
+        {refundCogs > 0 && (
+          <View style={styles.tableRow}>
+            <Text style={[styles.tableLabel, { color: colors.text }]}>Refund COGS Recovery</Text>
+            <Text style={[styles.tableValue, { color: "#30D158" }]}>+ KES {formatKES(refundCogs)}</Text>
+          </View>
+        )}
 
         <View style={[styles.tableRow, styles.dividerRow, { borderColor: colors.border }]}>
           <Text style={[styles.tableLabelBold, { color: colors.text }]}>Gross Profit ({grossMargin}%)</Text>
@@ -215,10 +269,32 @@ export default function FinanceReportTab({ startDate, endDate }) {
           </Text>
         </View>
 
+        {inventoryLoss > 0 && (
+          <>
+            <View style={styles.tableRow}>
+              <Text style={[styles.tableLabel, { color: colors.text }]}>Inventory Loss (wastage & adjustments)</Text>
+              <Text style={[styles.tableValue, { color: "#FF9F0A" }]}>- KES {formatKES(inventoryLoss)}</Text>
+            </View>
+            <View style={[styles.tableRow, styles.dividerRow, { borderColor: colors.border }]}>
+              <Text style={[styles.tableLabelBold, { color: colors.text }]}>Gross Profit After Losses</Text>
+              <Text style={[styles.tableValueBold, { color: grossProfitAfterLosses >= 0 ? "#30D158" : "#FF453A" }]}>
+                KES {formatKES(grossProfitAfterLosses)}
+              </Text>
+            </View>
+          </>
+        )}
+
         <View style={styles.tableRow}>
           <Text style={[styles.tableLabel, { color: colors.text }]}>Operating Expenses</Text>
           <Text style={[styles.tableValue, { color: "#FF453A" }]}>- KES {formatKES(expenses)}</Text>
         </View>
+
+        {payrollTotal > 0 && (
+          <View style={styles.tableRow}>
+            <Text style={[styles.tableLabel, { color: colors.text }]}>Payroll</Text>
+            <Text style={[styles.tableValue, { color: "#FF453A" }]}>- KES {formatKES(payrollTotal)}</Text>
+          </View>
+        )}
 
         <View style={[styles.tableRow, styles.totalRow, { backgroundColor: colors.background, borderColor: colors.border }]}>
           <Text style={[styles.tableLabelBold, { color: colors.text, fontSize: 15 }]}>Net Income</Text>
@@ -226,6 +302,21 @@ export default function FinanceReportTab({ startDate, endDate }) {
             KES {formatKES(netIncome)}
           </Text>
         </View>
+
+        {inventoryPurchases > 0 && (
+          <View style={[styles.tableRow, { marginTop: 8 }]}>
+            <Text style={[styles.tableLabel, { color: colors.tabBarInactive, fontSize: 12 }]}>
+              Inventory Purchases (memo, recognized via COGS)
+            </Text>
+            <Text style={[styles.tableValue, { color: colors.tabBarInactive, fontSize: 12 }]}>
+              KES {formatKES(inventoryPurchases)}
+            </Text>
+          </View>
+        )}
+
+        <Text style={{ color: colors.tabBarInactive, fontSize: 11, marginTop: 10, lineHeight: 15 }}>
+          Stock purchases are excluded from expenses — their cost is recognized through COGS as items are sold. Inventory loss covers wastage, breakage and stock adjustments.
+        </Text>
       </View>
     </View>
   );

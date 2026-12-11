@@ -68,6 +68,7 @@ export default function AddItemSheet({ onClose }) {
   const [pkgPurchase,    setPkgPurchase]    = useState(true);
   const [pkgSale,        setPkgSale]        = useState(true);
   const [stockUnit,      setStockUnit]      = useState("base"); // "base" | packaging label
+  const [costUnit,       setCostUnit]       = useState("base"); // "base" | packaging label
   const [customUnit,     setCustomUnit]     = useState("");
   const [showCustomUnit, setShowCustomUnit] = useState(false);
 
@@ -197,6 +198,8 @@ export default function AddItemSheet({ onClose }) {
         is_sale_unit:     pkgSale,
       }
     : null;
+  const costValue = form.cost_price.trim() === "" ? null : Number(form.cost_price);
+  const costPackaging = hasPackaging && costUnit === pkgLabelTrim ? pkgLabelTrim : null;
 
   const submit = async () => {
     if (!form.name.trim())
@@ -221,6 +224,9 @@ export default function AddItemSheet({ onClose }) {
       if (!pkgPurchase && !pkgSale)
         return Alert.alert("Validation", "Enable at least one of Purchase or Sale unit.");
     }
+    if (form.cost_price.trim() !== "" && (costValue == null || isNaN(costValue) || costValue < 0)) {
+      return Alert.alert("Validation", "Cost price must be a valid number.");
+    }
 
     try {
       setSubmitting(true);
@@ -232,6 +238,8 @@ export default function AddItemSheet({ onClose }) {
         reason:              form.reason?.code || null,
         funded_by_business:  form.funded_by_business,
         auto_deduct_on_sale: form.auto_deduct_on_sale,
+        cost_per_unit:       costValue,
+        cost_packaging:      costPackaging,
         notes:               form.notes.trim() || null,
         packaging_def:       packagingDef,
         stock_unit:          hasPackaging && stockUnit === pkgLabelTrim ? pkgLabelTrim : null,
@@ -597,7 +605,7 @@ export default function AddItemSheet({ onClose }) {
 
           {/* Cost Price */}
           <Text style={[styles.fieldLabel, { color: colors.tabBarInactive, marginTop: 14 }]}>
-            Cost Price (per Unit){" "}
+            Cost Price (per {hasPackaging && costUnit === pkgLabelTrim ? pkgLabelTrim : form.unit}){" "}
             <Text style={{ fontSize: 11, fontWeight: "400" }}>(optional)</Text>
           </Text>
           <View style={[styles.fieldRow, { borderColor: colors.border, backgroundColor: colors.background }]}>
@@ -615,6 +623,41 @@ export default function AddItemSheet({ onClose }) {
               blurOnSubmit={false}
             />
           </View>
+
+          {hasPackaging && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+              <TouchableOpacity
+                onPress={() => setCostUnit("base")}
+                style={{
+                  paddingVertical: 6, paddingHorizontal: 12, borderRadius: 20, borderWidth: 1,
+                  backgroundColor: costUnit === "base" ? colors.accent : colors.background,
+                  borderColor: costUnit === "base" ? colors.accent : colors.border,
+                }}
+              >
+                <Text style={{ color: costUnit === "base" ? "#fff" : colors.text, fontWeight: "600", fontSize: 12 }}>
+                  per {form.unit}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setCostUnit(pkgLabelTrim)}
+                style={{
+                  paddingVertical: 6, paddingHorizontal: 12, borderRadius: 20, borderWidth: 1,
+                  backgroundColor: costUnit === pkgLabelTrim ? colors.accent : colors.background,
+                  borderColor: costUnit === pkgLabelTrim ? colors.accent : colors.border,
+                }}
+              >
+                <Text style={{ color: costUnit === pkgLabelTrim ? "#fff" : colors.text, fontWeight: "600", fontSize: 12 }}>
+                  per {pkgLabelTrim}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+          {hasPackaging && costUnit === pkgLabelTrim && Number(form.cost_price) > 0 && pkgQtyNum > 0 && (
+            <Text style={{ color: colors.tabBarInactive, fontSize: 12, marginTop: 6 }}>
+              KES {Number(form.cost_price).toLocaleString("en-KE", { maximumFractionDigits: 2 })}/{pkgLabelTrim} = KES{" "}
+              {(Number(form.cost_price) / pkgQtyNum).toLocaleString("en-KE", { maximumFractionDigits: 2 })}/{form.unit}
+            </Text>
+          )}
 
           {/* Reason + Funded — only when quantity > 0 */}
           {hasQuantity && (

@@ -10,6 +10,7 @@ export class MenuItemIngredientModel extends Model {
 
   @field('item_id') itemId;
   @field('product_id') productId;
+  @field('client_id') clientId;
   @field('product_name') productName;
   @field('unit') unit;
   @field('quantity') quantity;

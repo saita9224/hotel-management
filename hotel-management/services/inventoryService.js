@@ -234,6 +234,12 @@ export const createProductService = async (input) => {
         unit:               input.unit,
         categoryId:         input.category_id || null,
         autoDeductOnSale:   input.auto_deduct_on_sale ?? false,
+        ...(input.cost_per_unit != null || input.costPerUnit != null
+          ? { costPerUnit: Number(input.cost_per_unit ?? input.costPerUnit) }
+          : {}),
+        ...(input.cost_packaging || input.costPackaging
+          ? { costPackaging: input.cost_packaging ?? input.costPackaging }
+          : {}),
       },
     }
   );
@@ -662,5 +668,38 @@ export const updateProductReorderLevelService = async (productId, reorderLevel) 
   const result = data?.updateProductReorderLevel;
   return result
     ? { id: result.id, reorder_level: result.reorderLevel != null ? Number(result.reorderLevel) : null }
+    : null;
+};
+
+
+// ======================================================
+// UPDATE PRODUCT COST
+// ======================================================
+
+export const updateProductCostService = async ({
+  product_id,
+  cost_per_unit,
+  cost_packaging = null,
+}) => {
+  const data = await graphqlRequest(
+    `
+    mutation($input: UpdateProductCostInput!) {
+      updateProductCost(input: $input) {
+        id
+        costPerUnit
+      }
+    }
+  `,
+    {
+      input: {
+        productId:    String(product_id),
+        costPerUnit:  cost_per_unit != null ? Number(cost_per_unit) : null,
+        costPackaging: cost_packaging || null,
+      },
+    }
+  );
+  const result = data?.updateProductCost;
+  return result
+    ? { id: result.id, cost_per_unit: result.costPerUnit != null ? Number(result.costPerUnit) : null }
     : null;
 };

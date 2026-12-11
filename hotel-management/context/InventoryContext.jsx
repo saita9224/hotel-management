@@ -39,6 +39,7 @@ import {
   updateStockMovementReasonService,
   deleteStockMovementReasonService,
   updateProductReorderLevelService,
+  updateProductCostService,
 } from "../services/inventoryService";
 
 const InventoryContext = createContext();
@@ -536,6 +537,8 @@ export const InventoryProvider = ({ children }) => {
       funded_by_business,
       notes,
       auto_deduct_on_sale,
+      cost_per_unit,
+      cost_packaging,
       packaging_def,   // { label, quantity_in_base, is_purchase_unit, is_sale_unit } | null
       stock_unit,       // packaging label the quantity is expressed in | null = base
     } = args;
@@ -543,6 +546,15 @@ export const InventoryProvider = ({ children }) => {
       ? Number(packaging_def.quantity_in_base) || 1
       : 1;
     const baseQty = Number(quantity || 0) * pkgFactor;
+    const costPackagingLabel = cost_packaging || null;
+    const costFactor = costPackagingLabel
+      ? (packaging_def?.label && String(packaging_def.label).toLowerCase() === String(costPackagingLabel).toLowerCase()
+          ? Number(packaging_def.quantity_in_base) || 1
+          : null)
+      : 1;
+    const localCostPerUnit = cost_per_unit != null && cost_per_unit !== "" && costFactor
+      ? Number(cost_per_unit) / costFactor
+      : null;
     if (forceOffline || !isOnline) {
       const { clientId } = await enqueueMutation("CREATE_PRODUCT", {
         name,
@@ -553,6 +565,8 @@ export const InventoryProvider = ({ children }) => {
         funded_by_business,
         notes,
         auto_deduct_on_sale,
+        cost_per_unit: cost_per_unit ?? null,
+        cost_packaging: costPackagingLabel,
       });
       await refreshQueueCount();
       
@@ -583,6 +597,7 @@ export const InventoryProvider = ({ children }) => {
         unit,
         current_stock: baseQty,
         auto_deduct_on_sale: auto_deduct_on_sale ?? false,
+        cost_per_unit: localCostPerUnit,
         packagings: mockProduct.packagings,
         synced: false,
       });
@@ -596,6 +611,8 @@ export const InventoryProvider = ({ children }) => {
         category_id,
         unit,
         auto_deduct_on_sale: auto_deduct_on_sale ?? false,
+        cost_per_unit: cost_per_unit ?? null,
+        cost_packaging: costPackagingLabel,
       });
 
       const productId = result?.createProduct?.id;
@@ -994,6 +1011,55 @@ export const InventoryProvider = ({ children }) => {
   };
 
   // =====================================================
+  // UPDATE PRODUCT COST
+  // =====================================================
+
+  const updateProductCost = async (productId, costPerUnit, costPackaging = null, forceOffline = false) => {
+    const product = products.find((p) => String(p.id) === String(productId));
+    const factor = costPackaging ? packagingFactor(product, costPackaging) : 1;
+    const baseCost = costPerUnit != null && costPerUnit !== ""
+      ? Number(costPerUnit) / factor
+      : null;
+
+    if (forceOffline || !isOnline) {
+      await enqueueMutation("UPDATE_PRODUCT_COST", {
+        product_id: productId,
+        cost_per_unit: costPerUnit ?? null,
+        cost_packaging: costPackaging || null,
+      });
+      await refreshQueueCount();
+      await ProductRepository.update(String(productId), { cost_per_unit: baseCost });
+      setProducts((prev) =>
+        prev.map((p) =>
+          String(p.id) === String(productId) ? { ...p, cost_per_unit: baseCost } : p
+        )
+      );
+      return baseCost;
+    }
+
+    try {
+      const result = await updateProductCostService({
+        product_id: productId,
+        cost_per_unit: costPerUnit ?? null,
+        cost_packaging: costPackaging || null,
+      });
+      const value = result?.cost_per_unit !== undefined ? result.cost_per_unit : baseCost;
+      await ProductRepository.update(String(productId), { cost_per_unit: value });
+      setProducts((prev) =>
+        prev.map((p) =>
+          String(p.id) === String(productId) ? { ...p, cost_per_unit: value } : p
+        )
+      );
+      return value;
+    } catch (error) {
+      if (isNetworkError(error)) {
+        return updateProductCost(productId, costPerUnit, costPackaging, true);
+      }
+      throw error;
+    }
+  };
+
+  // =====================================================
   // PRODUCT PACKAGING (unit conversion)
   // =====================================================
 
@@ -1045,6 +1111,7 @@ export const InventoryProvider = ({ children }) => {
       createPackaging,
       deletePackaging,
       updateReorderLevel,
+      updateProductCost,
     }),
     [enrichedProducts, categories, serverCategories, stockReasons, reasonsLoading, loading, pendingReconciliations]
   );

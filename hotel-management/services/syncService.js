@@ -51,6 +51,11 @@ const priorityMap = {
   PAY_BALANCE: 2,
   CREATE_PRODUCT: 1,
   CREATE_PRODUCT_WITH_STOCK: 2,
+  UPDATE_PRODUCT_COST: 2,
+  CREATE_MENU_ITEM: 2,
+  UPDATE_MENU_ITEM: 3,
+  DELETE_MENU_ITEM: 3,
+  SET_MENU_ITEM_INGREDIENTS: 4,
   CREATE_CATEGORY: 1,
   ADD_STOCK_FROM_EXPENSE: 2,
   ADD_STOCK: 2,
@@ -627,21 +632,41 @@ async function applyMenuItems(changes) {
   for (const m of [...(t.created || []), ...(t.updated || [])]) {
     try {
       const existing = await MenuRepository.findById(m.id);
+      const pendingLocal = !existing && m.client_id
+        ? (await MenuRepository.findById(m.client_id)) || (await MenuRepository.findByClientId(m.client_id))
+        : null;
+      const base = existing || pendingLocal;
+      const hasIngredientsSnapshot = Array.isArray(m.ingredients);
+      const isRecipe = m.is_recipe ?? m.isRecipe ?? (
+        hasIngredientsSnapshot ? m.ingredients.length > 0 : (base?.is_recipe ?? false)
+      );
+
       await MenuRepository.upsert({
         id: m.id,
+        client_id: m.client_id ?? m.clientId ?? base?.client_id ?? null,
         name: m.name,
         emoji: m.emoji ?? null,
         price: Number(m.price ?? 0),
         is_available: m.is_available ?? m.isAvailable ?? true,
         is_pinned: m.is_pinned ?? m.isPinned ?? false,
         category: m.category || "other",
-        has_inventory: existing?.has_inventory ?? Boolean(m.product_id),
+        has_inventory: base?.has_inventory ?? Boolean(m.product_id ?? m.productId),
         product_id: m.product_id ?? m.productId ?? null,
-        is_recipe: existing?.is_recipe ?? false,
-        recipe_cost: existing?.recipe_cost ?? null,
-        order_count: Number(m.order_count ?? m.orderCount ?? existing?.order_count ?? 0),
+        stock_reason_id: m.stock_reason_id ?? m.stockReasonId ?? base?.stock_reason_id ?? null,
+        is_recipe: Boolean(isRecipe),
+        recipe_cost: m.recipe_cost ?? m.recipeCost ?? base?.recipe_cost ?? null,
+        order_count: Number(m.order_count ?? m.orderCount ?? base?.order_count ?? 0),
         synced: true,
       });
+
+      if (hasIngredientsSnapshot) {
+        await MenuRepository.replaceIngredients(m.id, m.ingredients);
+      }
+
+      if (pendingLocal && String(pendingLocal.id) !== String(m.id)) {
+        await MenuRepository.replaceIngredients(pendingLocal.id, []);
+        await MenuRepository.delete(pendingLocal.id);
+      }
     } catch (err) {
       console.warn("Failed to apply menu item delta:", m.id, err);
     }

@@ -110,6 +110,68 @@ const normalizeCreditExposure = (d) => ({
   })),
 });
 
+const normalizeProfitLossReport = (d) => {
+  const revenue = Number(d.netRevenue ?? d.revenue ?? 0);
+  const cogs = Number(d.cogs ?? d.netCogs ?? 0);
+  const inventoryLoss = Number(d.inventoryLoss ?? 0);
+  const expenses = Number(d.operatingExpenses ?? d.expenses ?? 0);
+  const payrollTotal = Number(d.payrollTotal ?? 0);
+  const grossProfit = d.grossProfit != null ? Number(d.grossProfit) : revenue - cogs;
+  const grossProfitAfterLosses =
+    d.grossProfitAfterLosses != null
+      ? Number(d.grossProfitAfterLosses)
+      : grossProfit - inventoryLoss;
+  const netIncome =
+    d.netProfit != null
+      ? Number(d.netProfit)
+      : d.netIncome != null
+        ? Number(d.netIncome)
+        : grossProfitAfterLosses - expenses - payrollTotal;
+
+  return {
+    revenue,
+    net_revenue: revenue,
+    gross_revenue: d.grossRevenue != null ? Number(d.grossRevenue) : revenue,
+    refund_total: Number(d.refundTotal ?? 0),
+    cogs,
+    sales_cogs: d.salesCogs != null ? Number(d.salesCogs) : cogs,
+    refund_cogs: Number(d.refundCogs ?? 0),
+    gross_profit: grossProfit,
+    gross_margin_percent:
+      d.grossMarginPercent != null
+        ? Number(d.grossMarginPercent)
+        : revenue > 0
+          ? (grossProfit / revenue) * 100
+          : 0,
+    inventory_loss: inventoryLoss,
+    gross_profit_after_losses: grossProfitAfterLosses,
+    expenses,
+    inventory_purchases: Number(d.inventoryPurchases ?? 0),
+    payroll_total: payrollTotal,
+    net_income: netIncome,
+    warnings: {
+      receipts_with_zero_cogs: Number(d.receiptsWithZeroCogs ?? 0),
+      uncosted_revenue: Number(d.uncostedRevenue ?? 0),
+      uncosted_loss_quantity: Number(d.uncostedLossQuantity ?? 0),
+    },
+    inventory_loss_breakdown: (d.inventoryLossBreakdown ?? []).map((b) => ({
+      reason_code: b.reasonCode ?? null,
+      reason_name: b.reasonName ?? b.reasonCode ?? "Other",
+      quantity: Number(b.quantity ?? 0),
+      cost: Number(b.cost ?? 0),
+      uncosted_quantity: Number(b.uncostedQuantity ?? 0),
+    })),
+    daily_breakdown: (d.dailyBreakdown ?? []).map((day) => ({
+      date: day.date,
+      revenue: Number(day.netRevenue ?? day.revenue ?? 0),
+      cogs: Number(day.cogs ?? 0),
+      expenses: Number(day.operatingExpenses ?? day.expenses ?? 0),
+      inventory_loss: Number(day.inventoryLoss ?? 0),
+      net_profit: Number(day.netProfit ?? day.netIncome ?? 0),
+    })),
+  };
+};
+
 
 // ======================================================
 // SALES REPORT
@@ -304,4 +366,54 @@ export const fetchCreditExposureService = async () => {
     }
   `);
   return normalizeCreditExposure(data.creditExposureReport);
+};
+
+
+// ======================================================
+// PROFIT & LOSS REPORT
+// ======================================================
+
+export const fetchProfitLossReportService = async (startDate, endDate) => {
+  const data = await graphqlRequest(
+    `
+    query($startDate: Date!, $endDate: Date!) {
+      profitLossReport(startDate: $startDate, endDate: $endDate) {
+        netRevenue
+        grossRevenue
+        refundTotal
+        cogs
+        salesCogs
+        refundCogs
+        grossProfit
+        grossMarginPercent
+        inventoryLoss
+        grossProfitAfterLosses
+        operatingExpenses
+        inventoryPurchases
+        payrollTotal
+        netProfit
+        receiptsWithZeroCogs
+        uncostedRevenue
+        uncostedLossQuantity
+        inventoryLossBreakdown {
+          reasonCode
+          reasonName
+          quantity
+          cost
+          uncostedQuantity
+        }
+        dailyBreakdown {
+          date
+          netRevenue
+          cogs
+          operatingExpenses
+          inventoryLoss
+          netProfit
+        }
+      }
+    }
+  `,
+    { startDate, endDate }
+  );
+  return normalizeProfitLossReport(data.profitLossReport);
 };

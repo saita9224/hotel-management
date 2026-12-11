@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useMemo,
 } from "react";
+import * as Crypto from "expo-crypto";
 
 import {
   fetchAllMenuItems,
@@ -22,6 +23,14 @@ import {
 import { useOffline } from "./OfflineContext";
 import { MenuRepository } from "../database/repositories/menuRepository";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (v) => typeof v === "string" && UUID_RE.test(v);
+
+const isNetworkError = (err) => {
+  const msg = String(err?.message || "").toLowerCase();
+  return msg.includes("network") || msg.includes("fetch") || msg.includes("timeout") || msg.includes("offline");
+};
+
 const MenuContext = createContext();
 export const useMenu = () => useContext(MenuContext);
 
@@ -33,7 +42,7 @@ const DEFAULT_MENU_CATEGORIES = [
 ];
 
 export const MenuProvider = ({ children }) => {
-  const { isOnline } = useOffline();
+  const { isOnline, enqueueMutation, refreshQueueCount } = useOffline();
   const [menuItems, setMenuItems]         = useState([]);
   const [unpricedItems, setUnpricedItems] = useState([]);
   const [menuCategories, setMenuCategories] = useState(DEFAULT_MENU_CATEGORIES);
@@ -104,48 +113,180 @@ export const MenuProvider = ({ children }) => {
     }
   };
 
-  const createMenuItem = async (input) => {
-    if (!isOnline) {
-      throw new Error("Menu changes require an internet connection. Reconnect and try again.");
-    }
-    const item = await createMenuItemService(input);
-    await MenuRepository.upsert({ ...item, synced: true }).catch(() => {});
-    setMenuItems((prev) => [...prev, item]);
-    await refreshMenu();
-    if (input.product_id) {
-      setUnpricedItems((prev) =>
-        prev.filter((p) => String(p.product_id) !== String(input.product_id))
+  const createMenuItem = async (input, forceOffline = false) => {
+    const clientId = input.client_id || Crypto.randomUUID();
+    const isAvailable = input.is_available ?? true;
+
+    if (forceOffline || !isOnline) {
+      const productId = input.product_id ? String(input.product_id) : null;
+      await enqueueMutation(
+        "CREATE_MENU_ITEM",
+        {
+          client_id: clientId,
+          name: input.name,
+          emoji: input.emoji ?? null,
+          price: Number(input.price ?? 0),
+          category: input.category || "other",
+          is_pinned: Boolean(input.is_pinned),
+          is_available: Boolean(isAvailable),
+          product_id: productId && !isUuid(productId) ? productId : null,
+          ...(productId && isUuid(productId) ? { product_client_id: productId } : {}),
+          ...(input.stock_reason_id != null ? { stock_reason_id: String(input.stock_reason_id) } : {}),
+        },
+        { clientId }
       );
+      await refreshQueueCount?.();
+
+      const localItem = await MenuRepository.upsert({
+        id: clientId,
+        client_id: clientId,
+        name: input.name,
+        emoji: input.emoji ?? null,
+        price: Number(input.price ?? 0),
+        category: input.category || "other",
+        is_pinned: Boolean(input.is_pinned),
+        is_available: Boolean(isAvailable),
+        has_inventory: Boolean(productId),
+        product_id: productId,
+        stock_reason_id: input.stock_reason_id ?? null,
+        is_recipe: false,
+        recipe_cost: null,
+        order_count: 0,
+        synced: false,
+      });
+      const itemWithIngredients = { ...localItem, ingredients: [] };
+      setMenuItems((prev) => [...prev, itemWithIngredients]);
+      if (productId) {
+        setUnpricedItems((prev) =>
+          prev.filter((p) => String(p.product_id) !== productId)
+        );
+      }
+      return itemWithIngredients;
     }
-    return item;
+
+    try {
+      const item = await createMenuItemService({
+        ...input,
+        client_id: clientId,
+        is_available: isAvailable,
+      });
+      await MenuRepository.upsert({ ...item, synced: true }).catch(() => {});
+      setMenuItems((prev) => [...prev, item]);
+      await refreshMenu();
+      if (input.product_id) {
+        setUnpricedItems((prev) =>
+          prev.filter((p) => String(p.product_id) !== String(input.product_id))
+        );
+      }
+      return item;
+    } catch (err) {
+      if (isNetworkError(err)) {
+        return createMenuItem({ ...input, client_id: clientId }, true);
+      }
+      throw err;
+    }
   };
 
-  const updateMenuItem = async (input) => {
-    if (!isOnline) {
-      throw new Error("Menu changes require an internet connection. Reconnect and try again.");
-    }
-    const updated = await updateMenuItemService(input);
-    await MenuRepository.upsert({ ...updated, synced: true }).catch(() => {});
-    setMenuItems((prev) =>
-      prev.map((m) => (m.id === updated.id ? updated : m))
-    );
-    await refreshMenu();
-    if (updated.price > 0 && updated.product_id) {
-      setUnpricedItems((prev) =>
-        prev.filter((p) => String(p.product_id) !== String(updated.product_id))
+  const updateMenuItem = async (input, forceOffline = false) => {
+    const itemId = String(input.item_id);
+
+    if (forceOffline || !isOnline) {
+      const existing = menuItems.find((m) => String(m.id) === itemId) || (await MenuRepository.findById(itemId));
+      const itemClientId = existing?.client_id || (isUuid(itemId) ? itemId : null);
+      const payload = {
+        ...(isUuid(itemId) ? {} : { item_id: itemId }),
+        ...(itemClientId ? { item_client_id: itemClientId } : {}),
+        ...(input.name !== undefined && input.name !== null ? { name: input.name } : {}),
+        ...(input.emoji !== undefined ? { emoji: input.emoji } : {}),
+        ...(input.price !== undefined && input.price !== null ? { price: Number(input.price) } : {}),
+        ...(input.category !== undefined && input.category !== null ? { category: input.category } : {}),
+        ...(input.is_pinned !== undefined && input.is_pinned !== null ? { is_pinned: Boolean(input.is_pinned) } : {}),
+        ...(input.is_available !== undefined && input.is_available !== null ? { is_available: Boolean(input.is_available) } : {}),
+        ...(input.clear_stock_reason === true
+          ? { clear_stock_reason: true, stock_reason_id: null }
+          : input.stock_reason_id !== undefined
+            ? { stock_reason_id: input.stock_reason_id === null ? null : String(input.stock_reason_id) }
+            : {}),
+      };
+
+      await enqueueMutation("UPDATE_MENU_ITEM", payload);
+      await refreshQueueCount?.();
+
+      const localUpdates = {
+        ...(input.name !== undefined && input.name !== null ? { name: input.name } : {}),
+        ...(input.emoji !== undefined ? { emoji: input.emoji } : {}),
+        ...(input.price !== undefined && input.price !== null ? { price: Number(input.price) } : {}),
+        ...(input.category !== undefined && input.category !== null ? { category: input.category } : {}),
+        ...(input.is_pinned !== undefined && input.is_pinned !== null ? { is_pinned: Boolean(input.is_pinned) } : {}),
+        ...(input.is_available !== undefined && input.is_available !== null ? { is_available: Boolean(input.is_available) } : {}),
+        ...(input.clear_stock_reason === true
+          ? { stock_reason_id: null }
+          : input.stock_reason_id !== undefined
+            ? { stock_reason_id: input.stock_reason_id }
+            : {}),
+        synced: false,
+      };
+      const updated = await MenuRepository.update(itemId, localUpdates);
+      const merged = { ...updated, ingredients: existing?.ingredients || [] };
+      setMenuItems((prev) =>
+        prev.map((m) => (String(m.id) === itemId ? merged : m))
       );
+      if (merged.price > 0 && merged.product_id) {
+        setUnpricedItems((prev) =>
+          prev.filter((p) => String(p.product_id) !== String(merged.product_id))
+        );
+      }
+      return merged;
     }
-    return updated;
+
+    try {
+      const updated = await updateMenuItemService(input);
+      await MenuRepository.upsert({ ...updated, synced: true }).catch(() => {});
+      setMenuItems((prev) =>
+        prev.map((m) => (m.id === updated.id ? updated : m))
+      );
+      await refreshMenu();
+      if (updated.price > 0 && updated.product_id) {
+        setUnpricedItems((prev) =>
+          prev.filter((p) => String(p.product_id) !== String(updated.product_id))
+        );
+      }
+      return updated;
+    } catch (err) {
+      if (isNetworkError(err)) {
+        return updateMenuItem(input, true);
+      }
+      throw err;
+    }
   };
 
-  const deleteMenuItem = async (itemId) => {
-    if (!isOnline) {
-      throw new Error("Menu changes require an internet connection. Reconnect and try again.");
+  const deleteMenuItem = async (itemId, forceOffline = false) => {
+    const idStr = String(itemId);
+    if (forceOffline || !isOnline) {
+      const existing = menuItems.find((m) => String(m.id) === idStr) || (await MenuRepository.findById(idStr));
+      const itemClientId = existing?.client_id || (isUuid(idStr) ? idStr : null);
+      await enqueueMutation("DELETE_MENU_ITEM", {
+        ...(isUuid(idStr) ? {} : { item_id: idStr }),
+        ...(itemClientId ? { item_client_id: itemClientId } : {}),
+      });
+      await refreshQueueCount?.();
+      await MenuRepository.replaceIngredients(idStr, []).catch(() => {});
+      await MenuRepository.delete(idStr).catch(() => {});
+      setMenuItems((prev) => prev.filter((m) => String(m.id) !== idStr));
+      return;
     }
-    await deleteMenuItemService(itemId);
-    await MenuRepository.delete(String(itemId)).catch(() => {});
-    setMenuItems((prev) => prev.filter((m) => m.id !== String(itemId)));
-    await refreshMenu();
+
+    try {
+      await deleteMenuItemService(itemId);
+      await MenuRepository.delete(idStr).catch(() => {});
+      setMenuItems((prev) => prev.filter((m) => String(m.id) !== idStr));
+      await refreshMenu();
+    } catch (err) {
+      if (isNetworkError(err)) {
+        return deleteMenuItem(itemId, true);
+      }
+      throw err;
+    }
   };
 
   const getMenuItemRecipe = async (itemId) => {
@@ -153,6 +294,7 @@ export const MenuProvider = ({ children }) => {
       const ings = await MenuRepository.getIngredients(itemId);
       return ings.map((i) => ({
         id: i.id,
+        client_id: i.client_id || null,
         product_id: i.product_id,
         product_name: i.product_name,
         unit: i.unit,
@@ -164,15 +306,59 @@ export const MenuProvider = ({ children }) => {
     return recipe;
   };
 
-  const setMenuItemIngredients = async ({ item_id, ingredients }) => {
-    if (!isOnline) {
-      throw new Error("Recipe changes require an internet connection. Reconnect and try again.");
+  const setMenuItemIngredients = async ({ item_id, ingredients }, forceOffline = false) => {
+    const idStr = String(item_id);
+    const enrichedIngredients = (ingredients ?? []).map((ing) => ({
+      ...ing,
+      client_id: ing.client_id || Crypto.randomUUID(),
+    }));
+
+    if (forceOffline || !isOnline) {
+      const existing = menuItems.find((m) => String(m.id) === idStr) || (await MenuRepository.findById(idStr));
+      const itemClientId = existing?.client_id || (isUuid(idStr) ? idStr : null);
+      await enqueueMutation("SET_MENU_ITEM_INGREDIENTS", {
+        ...(isUuid(idStr) ? {} : { item_id: idStr }),
+        ...(itemClientId ? { item_client_id: itemClientId } : {}),
+        ingredients: enrichedIngredients.map((ing) => {
+          const pid = String(ing.product_id);
+          return {
+            client_id: ing.client_id,
+            ...(isUuid(pid) ? { product_client_id: pid } : { product_id: pid }),
+            ...(ing.product_client_id && !isUuid(pid) ? { product_client_id: ing.product_client_id } : {}),
+            quantity: Number(ing.quantity),
+          };
+        }),
+      });
+      await refreshQueueCount?.();
+      await MenuRepository.replaceIngredients(idStr, enrichedIngredients);
+      await MenuRepository.update(idStr, {
+        is_recipe: enrichedIngredients.length > 0,
+        synced: false,
+      }).catch(() => {});
+      setMenuItems((prev) =>
+        prev.map((m) =>
+          String(m.id) === idStr
+            ? { ...m, is_recipe: enrichedIngredients.length > 0, ingredients: enrichedIngredients }
+            : m
+        )
+      );
+      return enrichedIngredients;
     }
 
-    const result = await setMenuItemIngredientsService({ item_id, ingredients });
-    await MenuRepository.replaceIngredients(item_id, result).catch(() => {});
-    await refreshMenu();
-    return result;
+    try {
+      const result = await setMenuItemIngredientsService({
+        item_id,
+        ingredients: enrichedIngredients,
+      });
+      await MenuRepository.replaceIngredients(item_id, result).catch(() => {});
+      await refreshMenu();
+      return result;
+    } catch (err) {
+      if (isNetworkError(err)) {
+        return setMenuItemIngredients({ item_id, ingredients: enrichedIngredients }, true);
+      }
+      throw err;
+    }
   };
 
   const createMenuCategory = async (name) => {

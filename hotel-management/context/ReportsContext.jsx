@@ -7,6 +7,7 @@ import React, {
   useMemo,
   useEffect,
   useRef,
+  useCallback,
 } from "react";
 
 import { database } from "../database";
@@ -79,7 +80,7 @@ export const ReportsProvider = ({ children }) => {
   // LOADERS
   // ======================================================
 
-  const loadSalesReport = async (startDate, endDate) => {
+  const loadSalesReport = useCallback(async (startDate, endDate) => {
     try {
       setSalesLoading(true);
       const data = await localSalesReport(startDate, endDate);
@@ -90,9 +91,9 @@ export const ReportsProvider = ({ children }) => {
     } finally {
       setSalesLoading(false);
     }
-  };
+  }, []);
 
-  const loadProductReport = async (startDate, endDate, limit = 20) => {
+  const loadProductReport = useCallback(async (startDate, endDate, limit = 20) => {
     try {
       setProductLoading(true);
       const data = await localProductPerformance(startDate, endDate, limit);
@@ -103,9 +104,9 @@ export const ReportsProvider = ({ children }) => {
     } finally {
       setProductLoading(false);
     }
-  };
+  }, []);
 
-  const loadExpenseReport = async (startDate, endDate) => {
+  const loadExpenseReport = useCallback(async (startDate, endDate) => {
     try {
       setExpenseLoading(true);
       const data = await localExpenseReport(startDate, endDate);
@@ -116,9 +117,9 @@ export const ReportsProvider = ({ children }) => {
     } finally {
       setExpenseLoading(false);
     }
-  };
+  }, []);
 
-  const loadStockReport = async (startDate, endDate) => {
+  const loadStockReport = useCallback(async (startDate, endDate) => {
     try {
       setStockLoading(true);
       const data = await localStockHealth(startDate, endDate);
@@ -129,9 +130,9 @@ export const ReportsProvider = ({ children }) => {
     } finally {
       setStockLoading(false);
     }
-  };
+  }, []);
 
-  const loadPayrollReport = async (year, month) => {
+  const loadPayrollReport = useCallback(async (year, month) => {
     try {
       setPayrollLoading(true);
       const data = await localPayrollReport(year, month);
@@ -142,9 +143,9 @@ export const ReportsProvider = ({ children }) => {
     } finally {
       setPayrollLoading(false);
     }
-  };
+  }, []);
 
-  const loadAttendanceReport = async (year, month) => {
+  const loadAttendanceReport = useCallback(async (year, month) => {
     try {
       setAttendanceLoading(true);
       const data = await localAttendanceReport(year, month);
@@ -155,9 +156,9 @@ export const ReportsProvider = ({ children }) => {
     } finally {
       setAttendanceLoading(false);
     }
-  };
+  }, []);
 
-  const loadCreditReport = async () => {
+  const loadCreditReport = useCallback(async () => {
     try {
       setCreditLoading(true);
       const data = await localCreditExposure();
@@ -168,9 +169,9 @@ export const ReportsProvider = ({ children }) => {
     } finally {
       setCreditLoading(false);
     }
-  };
+  }, []);
 
-  const loadCashPositionReport = async (startDate, endDate) => {
+  const loadCashPositionReport = useCallback(async (startDate, endDate) => {
     try {
       setCashPositionLoading(true);
       const data = await localCashPositionReport(startDate, endDate);
@@ -181,7 +182,7 @@ export const ReportsProvider = ({ children }) => {
     } finally {
       setCashPositionLoading(false);
     }
-  };
+  }, []);
 
 
   // ======================================================
@@ -239,6 +240,14 @@ export const ReportsProvider = ({ children }) => {
     creditLoading,
     cashPositionLoading,
     dataVersion,
+    loadSalesReport,
+    loadProductReport,
+    loadExpenseReport,
+    loadStockReport,
+    loadPayrollReport,
+    loadAttendanceReport,
+    loadCreditReport,
+    loadCashPositionReport,
   ]);
 
   return (

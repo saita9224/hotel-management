@@ -1,0 +1,15 @@
+﻿C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\services\businessService.js:6: query GetBusiness {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\services\businessService.js:18: mutation UpdateBusinessLogo($logo: Upload!) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\services\syncService.js:22: mutation PushSync($mutations: [SyncMutationInput!]!) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\services\syncService.js:228: query PullChanges($lastPulledAt: Float, $schemaVersion: Int) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\app\(auth)\register.jsx:24: mutation RequestRegistration($email: String!, $businessName: String!) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\app\(auth)\register.jsx:33: mutation VerifyRegistration(
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\app\(auth)\verify-email.jsx:17: mutation VerifyEmail($pin: String!) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\app\(auth)\verify-email.jsx:25: mutation ResendVerificationEmail {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\context\AuthContext.jsx:28: mutation GoogleAuth($idToken: String!, $businessName: String) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\context\AuthContext.jsx:44: mutation Login($email: String!, $password: String!) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\context\AuthContext.jsx:70: mutation Logout($refreshToken: String!) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\context\AuthContext.jsx:78: mutation LoginWithBusiness($email: String!, $password: String!, $schemaName: String!) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\context\AuthContext.jsx:344: mutation RequestPasswordReset($email: String!) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\context\AuthContext.jsx:356: mutation ResetPassword($email: String!, $pin: String!, $newPassword: String!) {
+C:\Users\LENOVO X390\Desktop\Hotel-management\hotel-management\lib\graphql.js:151: mutation RefreshToken($refreshToken: String!) {

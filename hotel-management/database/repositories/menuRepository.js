@@ -12,6 +12,8 @@ const normalizeMenuItem = (m) => ({
   category:      m.category || "other",
   has_inventory: Boolean(m.hasInventory),
   product_id:    m.productId || null,
+  client_id:     m.clientId || null,
+  stock_reason_id: m.stockReasonId || null,
   is_recipe:     Boolean(m.isRecipe),
   recipe_cost:   m.recipeCost != null ? Number(m.recipeCost) : null,
   order_count:   Number(m.orderCount ?? 0),
@@ -22,6 +24,7 @@ const normalizeIngredient = (i) => ({
   id:           i.id,
   item_id:      i.itemId,
   product_id:   i.productId,
+  client_id:    i.clientId || null,
   product_name: i.productName || "",
   unit:         i.unit || "",
   quantity:     Number(i.quantity ?? 0),
@@ -44,6 +47,14 @@ export const MenuRepository = {
     }
   },
 
+  async findByClientId(clientId) {
+    if (!clientId) return null;
+    const records = await database.get('menu_items')
+      .query(Q.where('client_id', String(clientId)))
+      .fetch();
+    return records[0] ? normalizeMenuItem(records[0]) : null;
+  },
+
   async getIngredients(itemId) {
     const records = await database.get('menu_item_ingredients')
       .query(Q.where('item_id', String(itemId)))
@@ -63,6 +74,8 @@ export const MenuRepository = {
       category:      itemData.category || "other",
       has_inventory: itemData.has_inventory ?? itemData.hasInventory ?? false,
       product_id:    itemData.product_id ?? itemData.productId ?? null,
+      client_id:     itemData.client_id ?? itemData.clientId ?? null,
+      stock_reason_id: itemData.stock_reason_id ?? itemData.stockReasonId ?? itemData.stock_reason?.id ?? null,
       is_recipe:     itemData.is_recipe ?? itemData.isRecipe ?? false,
       recipe_cost:   itemData.recipe_cost ?? itemData.recipeCost ?? null,
       order_count:   Number(itemData.order_count ?? itemData.orderCount ?? 0),
@@ -81,6 +94,8 @@ export const MenuRepository = {
           r.category = payload.category;
           r.hasInventory = payload.has_inventory;
           r.productId = payload.product_id;
+          r.clientId = payload.client_id;
+          r.stockReasonId = payload.stock_reason_id;
           r.isRecipe = payload.is_recipe;
           r.recipeCost = payload.recipe_cost;
           r.orderCount = payload.order_count;
@@ -102,6 +117,8 @@ export const MenuRepository = {
         r.category = payload.category;
         r.hasInventory = payload.has_inventory;
         r.productId = payload.product_id;
+        r.clientId = payload.client_id;
+        r.stockReasonId = payload.stock_reason_id;
         r.isRecipe = payload.is_recipe;
         r.recipeCost = payload.recipe_cost;
         r.orderCount = payload.order_count;
@@ -135,6 +152,7 @@ export const MenuRepository = {
         await database.get('menu_item_ingredients').create((r) => {
           r.itemId = String(itemId);
           r.productId = String(ing.product_id ?? ing.productId ?? "");
+          r.clientId = ing.client_id ?? ing.clientId ?? null;
           r.productName = ing.product_name ?? ing.productName ?? "";
           r.unit = ing.unit || "";
           r.quantity = Number(ing.quantity ?? 0);
@@ -162,6 +180,12 @@ export const MenuRepository = {
         }
         if (updates.product_id !== undefined || updates.productId !== undefined) {
           r.productId = updates.product_id ?? updates.productId ?? null;
+        }
+        if (updates.client_id !== undefined || updates.clientId !== undefined) {
+          r.clientId = updates.client_id ?? updates.clientId ?? null;
+        }
+        if (updates.stock_reason_id !== undefined || updates.stockReasonId !== undefined || updates.stock_reason !== undefined) {
+          r.stockReasonId = updates.stock_reason_id ?? updates.stockReasonId ?? updates.stock_reason?.id ?? null;
         }
         if (updates.is_recipe !== undefined || updates.isRecipe !== undefined) {
           r.isRecipe = Boolean(updates.is_recipe ?? updates.isRecipe);

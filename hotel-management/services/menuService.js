@@ -7,6 +7,7 @@ import { graphqlRequest } from "../lib/graphql";
 
 const normalizeMenuItemIngredient = (ing) => ({
   id:           ing.id,
+  client_id:    ing.clientId ?? ing.client_id ?? null,
   product_id:   ing.productId,
   product_name: ing.productName,
   unit:         ing.unit ?? "",
@@ -27,6 +28,7 @@ const normalizeStockReason = (r) => {
 
 const normalizeMenuItem = (m) => ({
   id:            m.id,
+  client_id:     m.clientId ?? m.client_id ?? null,
   name:          m.name,
   emoji:         m.emoji,
   price:         Number(m.price ?? 0),
@@ -59,6 +61,7 @@ const normalizeUnpricedProduct = (p) => ({
 // both have everything they need from a single fetch.
 const MENU_ITEM_FIELDS = `
   id
+  clientId
   name
   emoji
   price
@@ -80,6 +83,7 @@ const MENU_ITEM_FIELDS = `
   recipeCost
   ingredients {
     id
+    clientId
     productId
     productName
     unit
@@ -89,6 +93,7 @@ const MENU_ITEM_FIELDS = `
 
 const MENU_ITEM_INGREDIENT_FIELDS = `
   id
+  clientId
   productId
   productName
   unit
@@ -167,8 +172,10 @@ export const createMenuItemService = async ({
   price,
   category   = "other",   // ← new
   is_pinned  = false,
+  is_available = true,
   product_id = null,
   stock_reason_id = null,
+  client_id = null,
 }) => {
   const data = await graphqlRequest(
     `mutation($input: CreateMenuItemInput!) {
@@ -180,11 +187,13 @@ export const createMenuItemService = async ({
       input: {
         name,
         emoji,
-        price:     Number(price),
+        price:       Number(price),
         category,                          // ← new
-        isPinned:  is_pinned,
-        productId: product_id ? String(product_id) : null,
+        isPinned:    is_pinned,
+        isAvailable: is_available,
+        productId:   product_id ? String(product_id) : null,
         ...(stock_reason_id != null ? { stockReasonId: String(stock_reason_id) } : {}),
+        ...(client_id ? { clientId: String(client_id) } : {}),
       },
     }
   );
@@ -267,6 +276,9 @@ export const setMenuItemIngredientsService = async ({ item_id, ingredients }) =>
         ingredients: (ingredients ?? []).map((ing) => ({
           productId: String(ing.product_id),
           quantity:  Number(ing.quantity),
+          ...(ing.client_id || ing.clientId
+            ? { clientId: String(ing.client_id ?? ing.clientId) }
+            : {}),
         })),
       },
     }

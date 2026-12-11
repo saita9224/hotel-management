@@ -2,7 +2,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 11, // v11: backdating — expenses.expense_date/is_backdated, stock_movements.occurred_at/is_backdated, cash_movements/expense_payments.is_backdated; v10: stock_movement_reasons reason_products/client_id (offline reason CRUD); v9: receipts refunded_at/cogs
+  version: 12, // v12: menu_items client_id/stock_reason_id, menu_item_ingredients client_id; v11: backdating — expenses.expense_date/is_backdated, stock_movements.occurred_at/is_backdated, cash_movements/expense_payments.is_backdated; v10: stock_movement_reasons reason_products/client_id (offline reason CRUD); v9: receipts refunded_at/cogs
 
   tables: [
     tableSchema({
@@ -273,6 +273,8 @@ export default appSchema({
         { name: 'category',       type: 'string' },
         { name: 'has_inventory',  type: 'boolean' },
         { name: 'product_id',     type: 'string', isOptional: true },
+        { name: 'client_id',      type: 'string', isOptional: true, isIndexed: true },
+        { name: 'stock_reason_id', type: 'string', isOptional: true },
         { name: 'is_recipe',      type: 'boolean' },
         { name: 'recipe_cost',    type: 'number', isOptional: true },
         { name: 'order_count',    type: 'number' },
@@ -286,6 +288,7 @@ export default appSchema({
       columns: [
         { name: 'item_id',      type: 'string', isIndexed: true },
         { name: 'product_id',   type: 'string' },
+        { name: 'client_id',    type: 'string', isOptional: true },
         { name: 'product_name', type: 'string' },
         { name: 'unit',         type: 'string', isOptional: true },
         { name: 'quantity',     type: 'number' },
