@@ -1,6 +1,6 @@
 // components/Inventory/AddItemSheet.jsx
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   View,
   Text,
@@ -57,7 +57,6 @@ export default function AddItemSheet({ onClose }) {
   // can clear it and type freely without NaN flickering
   const [quantityText,     setQuantityText]     = useState("0");
   const [submitting,       setSubmitting]       = useState(false);
-  const [suggestionBanner, setSuggestionBanner] = useState(null);
   const [suggestLoading,   setSuggestLoading]   = useState(false);
 
   const [newCatModalVisible, setNewCatModalVisible] = useState(false);
@@ -81,6 +80,18 @@ export default function AddItemSheet({ onClose }) {
   const notesRef     = useRef(null);
   const qtyInputRef  = useRef(null);
   const suggestTimer = useRef(null);
+  const autoCatIdRef  = useRef(null);  // category id applied by auto-suggest
+  const latestNameRef = useRef("");
+  const latestCatRef  = useRef(null);
+
+  const update = useCallback((key, value) =>
+    setForm((prev) => ({ ...prev, [key]: value })), []);
+
+  // Manual category picks are never overridden or cleared by auto-suggest.
+  const selectCategory = (id) => {
+    autoCatIdRef.current = null;
+    update("category_id", id);
+  };
 
   // Set default reason when inReasons loads
   useEffect(() => {
@@ -88,10 +99,7 @@ export default function AddItemSheet({ onClose }) {
       const defaultReason = inReasons.find((r) => r.code === "PURCHASE") || inReasons[0];
       update("reason", defaultReason);
     }
-  }, [inReasons, form.reason]);
-
-  const update = (key, value) =>
-    setForm((prev) => ({ ...prev, [key]: value }));
+  }, [inReasons, form.reason, update]);
 
   // ── Quantity helpers ──────────────────────────────────
 
@@ -124,46 +132,56 @@ export default function AddItemSheet({ onClose }) {
     applyQuantity(quantityText);
   };
 
-  // ── Auto-suggest category ─────────────────────────────
+  // ── Auto-select category from existing product names ──
+  // While the typed name still matches an existing item, that
+  // item's category is applied automatically. When the name
+  // diverges (too short, no match, or a different match), the
+  // auto-applied category is cleared. Manually chosen
+  // categories are left untouched.
+
+  useEffect(() => { latestNameRef.current = form.name; }, [form.name]);
+  useEffect(() => { latestCatRef.current  = form.category_id; }, [form.category_id]);
 
   useEffect(() => {
     if (suggestTimer.current) clearTimeout(suggestTimer.current);
 
-    if (form.category_id || form.name.trim().length < 3) {
-      setSuggestionBanner(null);
+    const name = form.name.trim();
+    if (name.length < 3) {
+      if (autoCatIdRef.current && latestCatRef.current === autoCatIdRef.current) {
+        autoCatIdRef.current = null;
+        update("category_id", null);
+      }
+      setSuggestLoading(false);
       return;
     }
 
     suggestTimer.current = setTimeout(async () => {
       setSuggestLoading(true);
       try {
-        const result = await suggestCategoryService(form.name);
-        if (result && !form.category_id) {
-          setSuggestionBanner({
-            categoryId:   result.category.id,
-            categoryName: result.category.name,
-            matchedName:  result.matched_product_name,
-          });
-        } else {
-          setSuggestionBanner(null);
+        const result = await suggestCategoryService(name);
+        // Ignore stale responses if the name changed while fetching.
+        if (latestNameRef.current.trim() !== name) return;
+
+        const catId = result?.category?.id ?? null;
+        const currentCat = latestCatRef.current;
+        const isAutoOrEmpty = currentCat == null || currentCat === autoCatIdRef.current;
+
+        if (catId && isAutoOrEmpty) {
+          autoCatIdRef.current = catId;
+          if (currentCat !== catId) update("category_id", catId);
+        } else if (!catId && currentCat != null && currentCat === autoCatIdRef.current) {
+          autoCatIdRef.current = null;
+          update("category_id", null);
         }
       } catch (_) {
-        setSuggestionBanner(null);
+        // Keep the current selection if the suggestion request fails.
       } finally {
         setSuggestLoading(false);
       }
     }, 600);
 
     return () => clearTimeout(suggestTimer.current);
-  }, [form.name]);
-
-  const acceptSuggestion = () => {
-    if (!suggestionBanner) return;
-    update("category_id", suggestionBanner.categoryId);
-    setSuggestionBanner(null);
-  };
-
-  const dismissSuggestion = () => setSuggestionBanner(null);
+  }, [form.name, update]);
 
   const selectedCategory = serverCategories.find(
     (c) => c.id === form.category_id
@@ -177,7 +195,7 @@ export default function AddItemSheet({ onClose }) {
     setNewCatSaving(true);
     try {
       const cat = await createCategory(name);
-      update("category_id", cat.id);
+      selectCategory(cat.id);
       setNewCatModalVisible(false);
       setNewCatName("");
     } catch (err) {
@@ -322,23 +340,6 @@ export default function AddItemSheet({ onClose }) {
             )}
           </View>
 
-          {/* Auto-suggest banner */}
-          {suggestionBanner && (
-            <View style={[styles.suggestionBanner, { backgroundColor: colors.accent + "15", borderColor: colors.accent }]}>
-              <Ionicons name="bulb-outline" size={15} color={colors.accent} />
-              <Text style={[styles.suggestionText, { color: colors.accent }]}>
-                Similar to {'"'}{suggestionBanner.matchedName}{'"'} — use category{" "}
-                <Text style={{ fontWeight: "700" }}>{suggestionBanner.categoryName}</Text>?
-              </Text>
-              <TouchableOpacity onPress={acceptSuggestion} style={styles.suggestionAccept}>
-                <Text style={{ color: colors.accent, fontWeight: "700", fontSize: 12 }}>Yes</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={dismissSuggestion} style={{ padding: 4 }}>
-                <Ionicons name="close" size={14} color={colors.tabBarInactive} />
-              </TouchableOpacity>
-            </View>
-          )}
-
           {/* Category */}
           <Text style={[styles.fieldLabel, { color: colors.tabBarInactive, marginTop: 12 }]}>
             Category
@@ -350,7 +351,7 @@ export default function AddItemSheet({ onClose }) {
               <Text style={{ color: colors.accent, fontWeight: "600", fontSize: 13, flex: 1, marginLeft: 6 }}>
                 {selectedCategory.name}
               </Text>
-              <TouchableOpacity onPress={() => update("category_id", null)}>
+              <TouchableOpacity onPress={() => selectCategory(null)}>
                 <Ionicons name="close-circle" size={18} color={colors.tabBarInactive} />
               </TouchableOpacity>
             </View>
@@ -362,7 +363,7 @@ export default function AddItemSheet({ onClose }) {
               return (
                 <TouchableOpacity
                   key={cat.id}
-                  onPress={() => update("category_id", active ? null : cat.id)}
+                  onPress={() => selectCategory(active ? null : cat.id)}
                   style={[
                     styles.categoryCard,
                     {
