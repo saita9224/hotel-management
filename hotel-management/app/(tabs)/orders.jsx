@@ -823,8 +823,21 @@ export default function OrdersScreen() {
 
       </SafeAreaView>
 
-      {/* FAB — waiter: new order (+ non-POS sale if permitted), cashier: cash movement */}
+      {/* FAB — waiter: new order, cashier: non-POS sale + cash movement */}
       {activeView === "waiter" && (
+        <View style={styles.fabContainer}>
+          <TouchableOpacity
+            style={[styles.fab, styles.fabLabeled, { backgroundColor: colors.accent }]}
+            onPress={() => openPOS(null)}
+            accessibilityRole="button"
+            accessibilityLabel="New order"
+          >
+            <Ionicons name="add" size={24} color="#fff" />
+            <Text style={styles.fabLabel}>New Order</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {activeView === "cashier" && (canCashMovement || canNonPosSale) && (
         <View style={styles.fabContainer}>
           {canNonPosSale && (
             <TouchableOpacity
@@ -837,28 +850,17 @@ export default function OrdersScreen() {
               <Text style={styles.fabLabel}>Non-POS</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity
-            style={[styles.fab, styles.fabLabeled, { backgroundColor: colors.accent }]}
-            onPress={() => openPOS(null)}
-            accessibilityRole="button"
-            accessibilityLabel="New order"
-          >
-            <Ionicons name="add" size={24} color="#fff" />
-            <Text style={styles.fabLabel}>New Order</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-      {activeView === "cashier" && canCashMovement && (
-        <View style={styles.fabContainer}>
-          <TouchableOpacity
-            style={[styles.fab, styles.fabLabeled, { backgroundColor: "#FF9F0A" }]}
-            onPress={() => openCashMovement("OUT")}
-            accessibilityRole="button"
-            accessibilityLabel="Cash movement"
-          >
-            <Ionicons name="cash-outline" size={22} color="#fff" />
-            <Text style={styles.fabLabel}>Cash</Text>
-          </TouchableOpacity>
+          {canCashMovement && (
+            <TouchableOpacity
+              style={[styles.fab, styles.fabLabeled, { backgroundColor: "#FF9F0A" }]}
+              onPress={() => openCashMovement("OUT")}
+              accessibilityRole="button"
+              accessibilityLabel="Cash movement"
+            >
+              <Ionicons name="cash-outline" size={22} color="#fff" />
+              <Text style={styles.fabLabel}>Cash</Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
 
@@ -1001,7 +1003,7 @@ const styles = StyleSheet.create({
   },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
 
-  fabContainer: { position: "absolute", bottom: 20, right: 20, alignItems: "center" },
+  fabContainer: { position: "absolute", bottom: 20, right: 20, flexDirection: "row", alignItems: "center" },
   fab: {
     height: 60, borderRadius: 30,
     justifyContent: "center", alignItems: "center", elevation: 5,

@@ -4,10 +4,13 @@
 // (posImpliedQty) against what inventory actually deducted
 // (inventoryDeductedQty) for itemized POS receipts, plus
 // non-POS reconciliation backlog and shared-reason risks.
-// Requires connectivity — pos_stock_movements is not synced
-// to the local WatermelonDB schema.
+// Remote-only — pos_stock_movements is not synced to the local
+// WatermelonDB schema. The last successful report per date range
+// is cached in AsyncStorage and shown (with a staleness banner)
+// when offline or when a refresh fails.
 
 import React, { useEffect, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   View,
   Text,
@@ -41,6 +44,17 @@ const formatQty = (v) => {
   return Number.isInteger(n) ? String(n) : n.toFixed(2);
 };
 
+const formatCachedAt = (ts) => {
+  try {
+    return new Date(ts).toLocaleString("en-KE", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  } catch {
+    return "";
+  }
+};
+
 const PRODUCT_STATUS_COLORS = {
   OK:         "#30D158",
   VARIANCE:   "#FF453A",
@@ -68,6 +82,8 @@ const ISSUE_COLORS = {
   SHARED_REASON:     "#FF9F0A",
 };
 
+const CACHE_PREFIX = "@pos_variance_report:";
+
 const PRODUCT_FILTERS = ["ALL", "VARIANCE", "NOT_DEDUCTED", "UN_COSTED", "OK"];
 
 function StatusBadge({ status, colors, palette }) {
@@ -88,30 +104,71 @@ export default function VarianceReportTab({ startDate, endDate }) {
   const [report, setReport]     = useState(null);
   const [loading, setLoading]   = useState(false);
   const [error, setError]       = useState(null);
+  const [cachedAt, setCachedAt] = useState(null);
   const [filter, setFilter]     = useState("ALL");
 
+  const cacheKey = startDate && endDate
+    ? `${CACHE_PREFIX}${startDate}:${endDate}`
+    : null;
+
   useEffect(() => {
-    if (!startDate || !endDate) return;
-    if (!isOnline) {
-      setReport(null);
-      setError(null);
+    if (!cacheKey) return;
+    let cancelled = false;
+
+    const readCache = async () => {
+      try {
+        const raw = await AsyncStorage.getItem(cacheKey);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed?.report ? parsed : null;
+      } catch {
+        return null;
+      }
+    };
+
+    // Show the last-known report for this range, if we have one.
+    const applyCached = async (fallbackError) => {
+      const cached = await readCache();
+      if (cancelled) return;
       setLoading(false);
-      return;
+      if (cached) {
+        setReport(cached.report);
+        setCachedAt(cached.fetchedAt ?? null);
+        setError(null);
+      } else {
+        setReport(null);
+        setCachedAt(null);
+        setError(fallbackError);
+      }
+    };
+
+    if (!isOnline) {
+      setLoading(true);
+      setError(null);
+      applyCached("Variance & health reporting requires an internet connection.");
+      return () => { cancelled = true; };
     }
 
-    let cancelled = false;
     setLoading(true);
     setError(null);
+    setCachedAt(null);
 
     fetchPosVarianceReportService(startDate, endDate)
-      .then((data) => {
-        if (!cancelled) setReport(data);
+      .then(async (data) => {
+        if (cancelled) return;
+        setReport(data);
+        setCachedAt(null);
+        try {
+          await AsyncStorage.setItem(
+            cacheKey,
+            JSON.stringify({ fetchedAt: Date.now(), report: data })
+          );
+        } catch {}
       })
-      .catch((err) => {
-        if (!cancelled) {
-          setReport(null);
-          setError(err?.message || "Failed to load variance report.");
-        }
+      .catch(async (err) => {
+        if (cancelled) return;
+        // Refresh failed — fall back to the last-known report if cached.
+        await applyCached(err?.message || "Failed to load variance report.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -120,35 +177,23 @@ export default function VarianceReportTab({ startDate, endDate }) {
     return () => {
       cancelled = true;
     };
-  }, [startDate, endDate, isOnline]);
+  }, [cacheKey, startDate, endDate, isOnline]);
 
-  if (!isOnline) {
-    return (
-      <View style={styles.centered}>
-        <Ionicons name="cloud-offline-outline" size={40} color={colors.tabBarInactive} />
-        <Text style={[styles.emptyText, { color: colors.tabBarInactive }]}>
-          Variance & health reporting requires an internet connection.
-        </Text>
-      </View>
-    );
-  }
-
-  if (loading) {
+  if (loading && !report) {
     return <ActivityIndicator color={colors.accent} style={{ marginTop: 60 }} />;
   }
 
-  if (error) {
-    return (
-      <View style={styles.centered}>
-        <Ionicons name="alert-circle-outline" size={40} color="#FF453A" />
-        <Text style={[styles.emptyText, { color: colors.tabBarInactive }]}>
-          {error}
-        </Text>
-      </View>
-    );
-  }
-
   if (!report) {
+    if (error) {
+      return (
+        <View style={styles.centered}>
+          <Ionicons name="alert-circle-outline" size={40} color="#FF453A" />
+          <Text style={[styles.emptyText, { color: colors.tabBarInactive }]}>
+            {error}
+          </Text>
+        </View>
+      );
+    }
     return (
       <View style={styles.centered}>
         <Text style={{ color: colors.tabBarInactive, textAlign: "center" }}>
@@ -170,6 +215,21 @@ export default function VarianceReportTab({ startDate, endDate }) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
       >
+        {cachedAt ? (
+          <View style={[styles.cacheBanner, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Ionicons
+              name={isOnline ? "cloud-done-outline" : "cloud-offline-outline"}
+              size={14}
+              color={colors.tabBarInactive}
+            />
+            <Text style={{ color: colors.tabBarInactive, fontSize: 11, flex: 1, marginLeft: 6 }}>
+              {isOnline
+                ? `Showing cached report — last updated ${formatCachedAt(cachedAt)}`
+                : `Offline — report from ${formatCachedAt(cachedAt)}`}
+            </Text>
+          </View>
+        ) : null}
+
         {/* ── Headline cards ── */}
         <View style={styles.cardRow}>
           <StatCard
@@ -376,6 +436,7 @@ export default function VarianceReportTab({ startDate, endDate }) {
 
 const styles = StyleSheet.create({
   centered:    { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 12 },
+  cacheBanner: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 12 },
   emptyText:   { fontSize: 14, textAlign: "center", lineHeight: 20 },
   cardRow:     { flexDirection: "row", gap: 8 },
   totalsBox:   { borderWidth: 1, borderRadius: 10, padding: 12, marginTop: 12, gap: 6 },
