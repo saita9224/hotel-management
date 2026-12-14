@@ -556,6 +556,7 @@ export default function FinanceReportTab({ startDate, endDate }) {
       { label: "Cash In (movements)", value: cp.cash_in_movements, color: "#30D158" },
       { label: "Cash Out (movements)", value: -cp.cash_out_movements, color: "#FF453A" },
       { label: "Salary Cash Paid", value: -cp.salary_cash_out, color: "#FF453A" },
+      { label: "Expense Cash Paid", value: -(cp.expense_cash_out ?? 0), color: "#FF453A" },
     ];
     return (
       <View>

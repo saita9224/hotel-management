@@ -25,6 +25,38 @@ export const ExpensePaymentRepository = {
     return rows.filter((r) => String(r.expenseId) === String(expenseId)).map(normalize);
   },
 
+  // Insert server-fetched payments that aren't stored locally yet.
+  // Existing rows are left untouched so delta-synced fields
+  // (method, pos_session_id, paid_by_id, is_backdated) aren't clobbered
+  // by the sparser allPayments payload.
+  async syncFromServer(payments) {
+    const list = Array.isArray(payments) ? payments : [];
+    if (list.length === 0) return 0;
+    const existing = await this.findAll();
+    const existingIds = new Set(existing.map((p) => String(p.id)));
+    let inserted = 0;
+    for (const p of list) {
+      if (p?.id == null) continue;
+      const id = String(p.id);
+      if (existingIds.has(id)) continue;
+      await this.create({
+        id,
+        expense_id: p.expense_id ?? p.expenseId ?? null,
+        amount: Number(p.amount ?? 0),
+        method: p.method ?? null,
+        reference: p.reference ?? null,
+        paid_by_id: p.paid_by_id ?? p.paidById ?? null,
+        pos_session_id: p.pos_session_id ?? p.posSessionId ?? null,
+        paid_at: p.paid_at ?? p.paidAt ?? null,
+        is_backdated: Boolean(p.is_backdated ?? p.isBackdated),
+        synced: true,
+      });
+      existingIds.add(id);
+      inserted += 1;
+    }
+    return inserted;
+  },
+
   async create(data) {
     const id = String(data.id);
     return await database.write(async () => {

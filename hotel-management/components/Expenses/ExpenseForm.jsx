@@ -13,17 +13,22 @@ import {
   Modal,
   TouchableWithoutFeedback,
   ActivityIndicator,
-  KeyboardAvoidingView,
+  Keyboard,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useExpenses }  from "../../context/ExpensesContext";
 import { useInventory } from "../../context/InventoryContext";
 import { useOffline }    from "../../context/OfflineContext";
 import { useAuth }       from "../../context/AuthContext";
+import { usePOS }        from "../../context/POSContext";
 import { useTheme }     from "../../hooks/useTheme";
 import SearchSuggestions from "../common/SearchSuggestions";
 import BackdatePicker    from "../common/BackdatePicker";
+import MoneyInput        from "../common/MoneyInput";
+import NumberInput       from "../common/NumberInput";
+import OpenSessionModal  from "../POS/OpenSessionModal";
 import { canBackdate, PERMISSIONS } from "../../utils/permissions";
 import {
   suggestCategoryService,
@@ -36,7 +41,10 @@ export default function ExpenseForm({ onClose }) {
   const { products, loadProducts, serverCategories, createCategory, updateReorderLevel } = useInventory();
   const { isOnline } = useOffline();
   const { permissions, roles } = useAuth();
+  const { getActiveSession } = usePOS();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const sheetBottomPad = Math.max(insets.bottom, 16);
   const canBackdateExpense = canBackdate(permissions, roles, PERMISSIONS.EXPENSES_BACKDATE);
 
   const [form, setForm] = useState({
@@ -51,6 +59,8 @@ export default function ExpenseForm({ onClose }) {
   });
   const [expenseDate, setExpenseDate] = useState(null); // ISO datetime or null = today
   const [submitting, setSubmitting] = useState(false);
+  const [showOpenSession, setShowOpenSession] = useState(false);
+  const [resumeSubmitAfterSession, setResumeSubmitAfterSession] = useState(false);
 
   // ── Category suggestion state ────────────────────────
   const [suggestionBanner, setSuggestionBanner] = useState(null);
@@ -93,6 +103,17 @@ export default function ExpenseForm({ onClose }) {
   const [reorderInput,         setReorderInput]         = useState("");
   const [itemSuggestionsDismissed, setItemSuggestionsDismissed] = useState(false);
   const [supplierSuggestionsDismissed, setSupplierSuggestionsDismissed] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, (e) =>
+      setKeyboardHeight(e.endCoordinates?.height ?? 0)
+    );
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
+    return () => { showSub.remove(); hideSub.remove(); };
+  }, []);
 
   const set = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
 
@@ -424,6 +445,15 @@ export default function ExpenseForm({ onClose }) {
     if (paid > total)
       return Alert.alert("Validation", "Amount paid cannot exceed total price.");
 
+    if (paid > 0) {
+      const activeSession = await getActiveSession().catch(() => null);
+      if (!activeSession) {
+        setResumeSubmitAfterSession(true);
+        setShowOpenSession(true);
+        return;
+      }
+    }
+
     setSubmitting(true);
     const expenseIsBackdated = Boolean(
       expenseDate && new Date(expenseDate).toDateString() !== new Date().toDateString()
@@ -452,6 +482,7 @@ export default function ExpenseForm({ onClose }) {
   return (
     <>
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -555,40 +586,30 @@ export default function ExpenseForm({ onClose }) {
           <View style={styles.twoCol}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Quantity</Text>
-              <View style={[styles.fieldRow, { borderColor: colors.border, backgroundColor: colors.background }]}>
-                <Ionicons name="layers-outline" size={16} color={colors.tabBarInactive} style={styles.fieldIcon} />
-                <TextInput
-                  ref={quantityRef}
-                  placeholder="0"
-                  placeholderTextColor={colors.tabBarInactive}
-                  keyboardType="numeric"
-                  value={form.quantity}
-                  onChangeText={v => set("quantity", v)}
-                  onSubmitEditing={() => unitPriceRef.current?.focus()}
-                  blurOnSubmit={false}
-                  style={[styles.fieldInput, { color: colors.text }]}
-                  returnKeyType="next"
-                />
-              </View>
+              <NumberInput
+                inputRef={quantityRef}
+                icon="layers-outline"
+                placeholder="0"
+                value={form.quantity}
+                onChangeText={v => set("quantity", v)}
+                onSubmitEditing={() => unitPriceRef.current?.focus()}
+                returnKeyType="next"
+                blurOnSubmit={false}
+              />
             </View>
             <View style={styles.twoColGap} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Unit Price</Text>
-              <View style={[styles.fieldRow, { borderColor: colors.border, backgroundColor: colors.background }]}>
-                <Ionicons name="cash-outline" size={16} color={colors.tabBarInactive} style={styles.fieldIcon} />
-                <TextInput
-                  ref={unitPriceRef}
-                  placeholder="0.00"
-                  placeholderTextColor={colors.tabBarInactive}
-                  keyboardType="numeric"
-                  value={form.unit_price}
-                  onChangeText={v => set("unit_price", v)}
-                  onSubmitEditing={() => amountPaidRef.current?.focus()}
-                  blurOnSubmit={false}
-                  style={[styles.fieldInput, { color: colors.text }]}
-                  returnKeyType="next"
-                />
-              </View>
+              <MoneyInput
+                inputRef={unitPriceRef}
+                icon="cash-outline"
+                placeholder="0.00"
+                value={form.unit_price}
+                onChangeText={v => set("unit_price", v)}
+                onSubmitEditing={() => amountPaidRef.current?.focus()}
+                returnKeyType="next"
+                blurOnSubmit={false}
+              />
             </View>
           </View>
 
@@ -641,20 +662,15 @@ export default function ExpenseForm({ onClose }) {
           <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>
             Amount Paid  <Text style={styles.optionalTag}>(optional)</Text>
           </Text>
-          <View style={[styles.fieldRow, { borderColor: colors.border, backgroundColor: colors.background }]}>
-            <Ionicons name="wallet-outline" size={16} color={colors.tabBarInactive} style={styles.fieldIcon} />
-            <TextInput
-              ref={amountPaidRef}
-              placeholder="0.00"
-              placeholderTextColor={colors.tabBarInactive}
-              keyboardType="numeric"
-              value={form.amount_paid}
-              onChangeText={v => set("amount_paid", v)}
-              style={[styles.fieldInput, { color: colors.text }]}
-              returnKeyType="done"
-              onSubmitEditing={submit}
-            />
-          </View>
+          <MoneyInput
+            inputRef={amountPaidRef}
+            icon="wallet-outline"
+            placeholder="0.00"
+            value={form.amount_paid}
+            onChangeText={v => set("amount_paid", v)}
+            onSubmitEditing={submit}
+            returnKeyType="done"
+          />
 
           {canBackdateExpense && (
             <BackdatePicker
@@ -817,10 +833,7 @@ export default function ExpenseForm({ onClose }) {
         statusBarTranslucent
         onRequestClose={() => { setNewCatModalVisible(false); setNewCatName(""); }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={catModal.overlay}
-        >
+        <View style={[catModal.overlay, { paddingBottom: keyboardHeight }]}>
           <ScrollView
             contentContainerStyle={catModal.scrollContainer}
             keyboardShouldPersistTaps="handled"
@@ -830,7 +843,7 @@ export default function ExpenseForm({ onClose }) {
             <TouchableWithoutFeedback onPress={() => { setNewCatModalVisible(false); setNewCatName(""); }}>
               <View style={catModal.backdropTouchArea} />
             </TouchableWithoutFeedback>
-            <View style={[catModal.sheet, { backgroundColor: colors.card }]}>
+            <View style={[catModal.sheet, { backgroundColor: colors.card, paddingBottom: sheetBottomPad }]}>
               <View style={catModal.handleRow}>
                 <View style={[catModal.handle, { backgroundColor: colors.border }]} />
               </View>
@@ -872,7 +885,7 @@ export default function ExpenseForm({ onClose }) {
               </TouchableOpacity>
             </View>
           </ScrollView>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* ══════════════════════════════════════════════════
@@ -883,7 +896,7 @@ export default function ExpenseForm({ onClose }) {
         <TouchableWithoutFeedback onPress={() => { setInventoryModalVisible(false); skipInventory(pendingInventoryData?.purchase); }}>
           <View style={modal.backdrop} />
         </TouchableWithoutFeedback>
-        <View style={[modal.sheet, { backgroundColor: colors.card }]}>
+        <View style={[modal.sheet, { backgroundColor: colors.card, paddingBottom: sheetBottomPad }]}>
           <View style={modal.handleRow}><View style={[modal.handle, { backgroundColor: colors.border }]} /></View>
           <View style={[modal.iconCircle, { backgroundColor: colors.accent + "20" }]}>
             <Ionicons name="cube-outline" size={28} color={colors.accent} />
@@ -910,7 +923,7 @@ export default function ExpenseForm({ onClose }) {
         <TouchableWithoutFeedback onPress={() => { setNewProductModalVisible(false); skipInventory(pendingNewProductData?.purchase); }}>
           <View style={modal.backdrop} />
         </TouchableWithoutFeedback>
-        <View style={[modal.sheet, { backgroundColor: colors.card }]}>
+        <View style={[modal.sheet, { backgroundColor: colors.card, paddingBottom: sheetBottomPad }]}>
           <View style={modal.handleRow}><View style={[modal.handle, { backgroundColor: colors.border }]} /></View>
           <View style={[modal.iconCircle, { backgroundColor: colors.accent + "20" }]}>
             <Ionicons name="add-circle-outline" size={28} color={colors.accent} />
@@ -937,7 +950,7 @@ export default function ExpenseForm({ onClose }) {
         <TouchableWithoutFeedback onPress={() => { setPosModalVisible(false); skipInventory(pendingPosData?.purchase); }}>
           <View style={modal.backdrop} />
         </TouchableWithoutFeedback>
-        <View style={[modal.sheet, { backgroundColor: colors.card }]}>
+        <View style={[modal.sheet, { backgroundColor: colors.card, paddingBottom: sheetBottomPad }]}>
           <View style={modal.handleRow}><View style={[modal.handle, { backgroundColor: colors.border }]} /></View>
           <View style={[modal.iconCircle, { backgroundColor: colors.accent + "20" }]}>
             <Ionicons name="storefront-outline" size={28} color={colors.accent} />
@@ -959,10 +972,7 @@ export default function ExpenseForm({ onClose }) {
           MODAL 4 — Unit picker
       ══════════════════════════════════════════════════ */}
       <Modal visible={unitModalVisible} transparent animationType="slide" statusBarTranslucent onRequestClose={closeUnitModal}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={modal.overlay}
-        >
+        <View style={[modal.overlay, { paddingBottom: keyboardHeight }]}>
           <ScrollView
             contentContainerStyle={modal.scrollContainer}
             keyboardShouldPersistTaps="handled"
@@ -972,7 +982,7 @@ export default function ExpenseForm({ onClose }) {
             <TouchableWithoutFeedback onPress={closeUnitModal}>
               <View style={modal.backdropTouchArea} />
             </TouchableWithoutFeedback>
-            <View style={[modal.sheet, { backgroundColor: colors.card }]}>
+            <View style={[modal.sheet, { backgroundColor: colors.card, paddingBottom: sheetBottomPad }]}>
               <View style={modal.handleRow}><View style={[modal.handle, { backgroundColor: colors.border }]} /></View>
               <Text style={[modal.title, { color: colors.text }]}>Select Unit of Measure</Text>
               <Text style={[modal.body, { color: colors.tabBarInactive }]}>
@@ -1024,17 +1034,14 @@ export default function ExpenseForm({ onClose }) {
               </TouchableOpacity>
             </View>
           </ScrollView>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* ══════════════════════════════════════════════════
           MODAL 5 — Reorder level (par) for new product
       ══════════════════════════════════════════════════ */}
       <Modal visible={reorderModalVisible} transparent animationType="slide" statusBarTranslucent onRequestClose={closeReorderModal}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={modal.overlay}
-        >
+        <View style={[modal.overlay, { paddingBottom: keyboardHeight }]}>
           <ScrollView
             contentContainerStyle={modal.scrollContainer}
             keyboardShouldPersistTaps="handled"
@@ -1044,7 +1051,7 @@ export default function ExpenseForm({ onClose }) {
             <TouchableWithoutFeedback onPress={closeReorderModal}>
               <View style={modal.backdropTouchArea} />
             </TouchableWithoutFeedback>
-            <View style={[modal.sheet, { backgroundColor: colors.card }]}>
+            <View style={[modal.sheet, { backgroundColor: colors.card, paddingBottom: sheetBottomPad }]}>
               <View style={modal.handleRow}><View style={[modal.handle, { backgroundColor: colors.border }]} /></View>
               <View style={[modal.iconCircle, { backgroundColor: colors.accent + "20" }]}>
                 <Ionicons name="alert-circle-outline" size={28} color={colors.accent} />
@@ -1053,20 +1060,17 @@ export default function ExpenseForm({ onClose }) {
               <Text style={[modal.body, { color: colors.tabBarInactive }]}>
                 {`Get a low-stock alert when "${pendingReorderData?.itemName}" falls to or below a set amount (in ${pendingReorderData?.unit}).\n\nLeave empty to use the default (< 10).`}
               </Text>
-              <View style={[styles.fieldRow, { borderColor: colors.border, backgroundColor: colors.background, marginBottom: 8 }]}>
-                <Ionicons name="water-outline" size={16} color={colors.tabBarInactive} style={styles.fieldIcon} />
-                <TextInput
-                  autoFocus
-                  placeholder={`e.g. 20 ${pendingReorderData?.unit || "units"}`}
-                  placeholderTextColor={colors.tabBarInactive}
-                  keyboardType="decimal-pad"
-                  value={reorderInput}
-                  onChangeText={setReorderInput}
-                  style={[styles.fieldInput, { color: colors.text }]}
-                  returnKeyType="done"
-                  onSubmitEditing={confirmReorderLevel}
-                />
-              </View>
+              <NumberInput
+                autoFocus
+                icon="water-outline"
+                unit={pendingReorderData?.unit || "units"}
+                placeholder="e.g. 20"
+                value={reorderInput}
+                onChangeText={setReorderInput}
+                onSubmitEditing={confirmReorderLevel}
+                returnKeyType="done"
+                containerStyle={{ marginBottom: 8 }}
+              />
               {!isOnline && (
                 <Text style={{ fontSize: 11, color: colors.tabBarInactive, marginBottom: 8, textAlign: "center" }}>
                   Par level will be applied once you&rsquo;re back online.
@@ -1080,8 +1084,22 @@ export default function ExpenseForm({ onClose }) {
               </TouchableOpacity>
             </View>
           </ScrollView>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
+
+      <OpenSessionModal
+        visible={showOpenSession}
+        onClose={() => {
+          setShowOpenSession(false);
+          setResumeSubmitAfterSession(false);
+        }}
+        onSuccess={() => {
+          setShowOpenSession(false);
+          const shouldResume = resumeSubmitAfterSession;
+          setResumeSubmitAfterSession(false);
+          if (shouldResume) submit();
+        }}
+      />
     </>
   );
 }

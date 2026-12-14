@@ -18,6 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useTheme } from "../../hooks/useTheme";
 import { usePOS } from "../../context/POSContext";
+import MoneyInput from "../common/MoneyInput";
 
 const STATUS_COLORS = {
   DRAFT:    "#8E8E93",
@@ -133,19 +134,14 @@ function PaymentTab({ receipt, onDone, colors }) {
 
       {/* Amount */}
       <SectionLabel label="AMOUNT (KES)" colors={colors} />
-      <TextInput
-        style={[styles.input, {
-          borderColor: colors.border,
-          color: colors.text,
-          backgroundColor: colors.background,
-        }]}
+      <MoneyInput
+        icon="cash-outline"
         placeholder={formatKES(balance)}
-        placeholderTextColor={colors.tabBarInactive}
-        keyboardType="numeric"
         value={amount}
         onChangeText={setAmount}
         returnKeyType="done"
         onSubmitEditing={handlePay}
+        containerStyle={{ marginBottom: 8 }}
       />
 
       {/* Quick-fill full amount */}
@@ -372,19 +368,14 @@ function SettleCreditTab({ credit, onDone, colors }) {
       </View>
 
       <SectionLabel label="AMOUNT (KES)" colors={colors} />
-      <TextInput
-        style={[styles.input, {
-          borderColor: colors.border,
-          color: colors.text,
-          backgroundColor: colors.background,
-        }]}
+      <MoneyInput
+        icon="cash-outline"
         placeholder={formatKES(outstanding)}
-        placeholderTextColor={colors.tabBarInactive}
-        keyboardType="numeric"
         value={amount}
         onChangeText={setAmount}
         returnKeyType="done"
         onSubmitEditing={handleSettle}
+        containerStyle={{ marginBottom: 8 }}
       />
       <TouchableOpacity
         style={styles.quickFill}

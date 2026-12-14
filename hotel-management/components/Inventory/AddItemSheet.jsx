@@ -24,6 +24,8 @@ import { useTheme }     from "../../hooks/useTheme";
 import { useAuth }      from "../../context/AuthContext";
 import { hasPermission } from "../../utils/permissions";
 import { suggestCategoryService } from "../../services/inventoryService";
+import MoneyInput from "../common/MoneyInput";
+import NumberInput from "../common/NumberInput";
 
 const UNITS = ["kg", "g", "liters", "ml", "pcs", "bags", "boxes"];
 
@@ -491,13 +493,12 @@ export default function AddItemSheet({ onClose }) {
               onChangeText={setPkgLabel}
               autoCapitalize="none"
             />
-            <TextInput
-              style={[styles.fieldRow, { width: 110, borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+            <NumberInput
               placeholder={`= ? ${form.unit}`}
-              placeholderTextColor={colors.tabBarInactive}
-              keyboardType="decimal-pad"
               value={pkgQtyInBase}
               onChangeText={setPkgQtyInBase}
+              containerStyle={{ width: 110 }}
+              inputStyle={{ textAlign: "center" }}
             />
           </View>
           {hasPackaging && (
@@ -608,21 +609,16 @@ export default function AddItemSheet({ onClose }) {
             Cost Price (per {hasPackaging && costUnit === pkgLabelTrim ? pkgLabelTrim : form.unit}){" "}
             <Text style={{ fontSize: 11, fontWeight: "400" }}>(optional)</Text>
           </Text>
-          <View style={[styles.fieldRow, { borderColor: colors.border, backgroundColor: colors.background }]}>
-            <Text style={[styles.currencySymbol, { color: colors.tabBarInactive }]}>KES</Text>
-            <TextInput
-              ref={costRef}
-              keyboardType="decimal-pad"
-              style={[styles.fieldInput, { color: colors.text }]}
-              placeholder="0.00"
-              placeholderTextColor={colors.tabBarInactive}
-              value={form.cost_price}
-              onChangeText={(v) => update("cost_price", v)}
-              returnKeyType="next"
-              onSubmitEditing={() => notesRef.current?.focus()}
-              blurOnSubmit={false}
-            />
-          </View>
+          <MoneyInput
+            inputRef={costRef}
+            icon="cash-outline"
+            placeholder="0.00"
+            value={form.cost_price}
+            onChangeText={(v) => update("cost_price", v)}
+            onSubmitEditing={() => notesRef.current?.focus()}
+            returnKeyType="next"
+            blurOnSubmit={false}
+          />
 
           {hasPackaging && (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
@@ -748,20 +744,16 @@ export default function AddItemSheet({ onClose }) {
               <Text style={[styles.fieldLabel, { color: colors.tabBarInactive, marginTop: 12 }]}>
                 Alert Threshold
               </Text>
-              <View style={[styles.fieldRow, { borderColor: colors.border, backgroundColor: colors.background }]}>
-                <Ionicons name="warning-outline" size={15} color={colors.tabBarInactive} style={styles.fieldIcon} />
-                <TextInput
-                  ref={thresholdRef}
-                  keyboardType="numeric"
-                  style={[styles.fieldInput, { color: colors.text }]}
-                  placeholder="10"
-                  placeholderTextColor={colors.tabBarInactive}
-                  value={String(form.alert_threshold)}
-                  onChangeText={(v) => update("alert_threshold", Number(v) || 0)}
-                  returnKeyType="next"
-                  blurOnSubmit
-                />
-              </View>
+              <NumberInput
+                inputRef={thresholdRef}
+                icon="warning-outline"
+                decimal={false}
+                placeholder="10"
+                value={String(form.alert_threshold)}
+                onChangeText={(v) => update("alert_threshold", Number(v) || 0)}
+                returnKeyType="next"
+                blurOnSubmit
+              />
             </>
           )}
 

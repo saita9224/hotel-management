@@ -16,16 +16,19 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useInventory } from "../../context/InventoryContext";
 import { useOffline } from "../../context/OfflineContext";
 import { useTheme } from "../../hooks/useTheme";
 import { SemanticColors } from "../../theme/tokens";
+import NumberInput from "../common/NumberInput";
 
 export default function PackagingSheet({ visible, product, onClose }) {
   const { createPackaging, deletePackaging, updateReorderLevel } = useInventory();
   const { isOnline } = useOffline();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [label, setLabel]             = useState("");
   const [quantityInBase, setQuantityInBase] = useState("");
@@ -133,12 +136,7 @@ export default function PackagingSheet({ visible, product, onClose }) {
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.overlay}
       >
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end" }}
-        >
-          <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border, paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
 
             {/* Handle */}
             <View style={styles.handleRow}>
@@ -161,6 +159,11 @@ export default function PackagingSheet({ visible, product, onClose }) {
               </Text>
             </View>
 
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              style={{ flexShrink: 1 }}
+            >
             {/* Existing packagings */}
             {packagings.length === 0 ? (
               <Text style={{ color: colors.tabBarInactive, fontSize: 13, marginBottom: 12 }}>
@@ -217,14 +220,14 @@ export default function PackagingSheet({ visible, product, onClose }) {
               </View>
             )}
             <View style={{ flexDirection: "row", gap: 8 }}>
-              <TextInput
-                style={[styles.input, { flex: 1, borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+              <NumberInput
+                icon="water-outline"
+                unit={product.unit}
                 placeholder={`e.g. 20 ${product.unit}`}
-                placeholderTextColor={colors.tabBarInactive}
-                keyboardType="decimal-pad"
                 value={reorderValue}
                 onChangeText={setReorderValue}
                 editable={isOnline}
+                containerStyle={{ flex: 1 }}
               />
               <TouchableOpacity
                 style={[styles.pkSaveBtn, { backgroundColor: !isOnline || reorderSaving ? colors.border : colors.accent }]}
@@ -249,13 +252,12 @@ export default function PackagingSheet({ visible, product, onClose }) {
                 onChangeText={setLabel}
                 autoCapitalize="none"
               />
-              <TextInput
-                style={[styles.input, { width: 110, borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+              <NumberInput
                 placeholder={`= ? ${product.unit}`}
-                placeholderTextColor={colors.tabBarInactive}
-                keyboardType="decimal-pad"
                 value={quantityInBase}
                 onChangeText={setQuantityInBase}
+                containerStyle={{ width: 110 }}
+                inputStyle={{ textAlign: "center" }}
               />
             </View>
 
@@ -278,6 +280,8 @@ export default function PackagingSheet({ visible, product, onClose }) {
               />
             </View>
 
+            </ScrollView>
+
             <TouchableOpacity
               style={[styles.button, { backgroundColor: saving ? colors.border : colors.accent }]}
               onPress={submit}
@@ -288,8 +292,7 @@ export default function PackagingSheet({ visible, product, onClose }) {
               </Text>
             </TouchableOpacity>
 
-          </View>
-        </ScrollView>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );

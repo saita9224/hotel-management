@@ -45,6 +45,7 @@ export const PERMISSIONS = {
   INVENTORY_PRODUCT_MANAGE: "inventory.product.manage",
   INVENTORY_PRODUCT_UPDATE: "inventory.product.update",
   INVENTORY_STOCK_VIEW: "inventory.stock.view",
+  INVENTORY_STOCK_IN: "inventory.stock.in",
   INVENTORY_STOCK_MANAGE_REASONS: "inventory.stock.manage_reasons",
   INVENTORY_STOCK_VERIFY_MOVEMENTS: "inventory.stock.verify_movements",
   REPORTS_VIEW_SALES: "reports.view_sales",

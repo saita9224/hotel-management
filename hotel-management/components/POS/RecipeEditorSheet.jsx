@@ -166,7 +166,7 @@ export default function RecipeEditorSheet({ visible, item, onClose }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { getMenuItemRecipe, setMenuItemIngredients } = useMenu();
-  const { products, searchProducts } = useInventory();
+  const { products } = useInventory();
 
   const [ingredients, setIngredients] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -188,6 +188,7 @@ export default function RecipeEditorSheet({ visible, item, onClose }) {
             return {
               client_id:     ing.client_id || Crypto.randomUUID(),
               product_id:    ing.product_id,
+              product_client_id: ing.product_client_id || null,
               product_name:  ing.product_name,
               unit:          ing.unit,
               quantity:      ing.quantity,
@@ -223,6 +224,7 @@ export default function RecipeEditorSheet({ visible, item, onClose }) {
         {
           client_id:    Crypto.randomUUID(),
           product_id:   product.id,
+          product_client_id: product.synced === false ? String(product.id) : null,
           product_name: product.name,
           unit:         product.unit || "",
           quantity:     0.001, // default small quantity
@@ -290,15 +292,14 @@ export default function RecipeEditorSheet({ visible, item, onClose }) {
 
     try {
       setSaving(true);
-      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       await setMenuItemIngredients({
         item_id: item.id,
         ingredients: ingredients.map((i) => {
-          const pid = String(i.product_id);
+          const product = products.find((p) => String(p.id) === String(i.product_id));
           return {
             client_id: i.client_id || Crypto.randomUUID(),
             product_id: i.product_id,
-            ...(uuidRe.test(pid) ? { product_client_id: pid } : {}),
+            product_client_id: i.product_client_id || (product?.synced === false ? String(i.product_id) : null),
             product_name: i.product_name,
             unit: i.unit,
             quantity: i.quantity,

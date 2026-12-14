@@ -22,6 +22,7 @@ import { useTheme } from "../../hooks/useTheme";
 import { usePOS } from "../../context/POSContext";
 import { useAuth } from "../../context/AuthContext";
 import BackdatePicker from "../common/BackdatePicker";
+import MoneyInput from "../common/MoneyInput";
 import { canBackdate, PERMISSIONS } from "../../utils/permissions";
 
 const formatKES = (v) =>
@@ -51,10 +52,10 @@ const METHODS = [
   { key: "CARD",          label: "Card" },
 ];
 
-export default function CashMovementSheet({ visible, onClose, initialDirection = "OUT" }) {
+export default function CashMovementSheet({ visible, onClose, initialDirection = "OUT", onRequireSession }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { session, recordCashMovement, loadCashMovements, loadCashPosition } = usePOS();
+  const { recordCashMovement, loadCashMovements, loadCashPosition, getActiveSession } = usePOS();
   const { permissions, roles } = useAuth();
   const canBackdateCash = canBackdate(permissions, roles, PERMISSIONS.POS_BACKDATE);
 
@@ -109,7 +110,12 @@ export default function CashMovementSheet({ visible, onClose, initialDirection =
       Alert.alert("Invalid amount", "Enter an amount greater than zero.");
       return;
     }
-    if (!session?.id) {
+    const activeSession = await getActiveSession().catch(() => null);
+    if (!activeSession?.id) {
+      if (onRequireSession) {
+        onRequireSession();
+        return;
+      }
       Alert.alert("No active session", "Open a POS session before recording cash movements.");
       return;
     }
@@ -129,6 +135,7 @@ export default function CashMovementSheet({ visible, onClose, initialDirection =
                 category,
                 amount: value,
                 method,
+                pos_session_id: activeSession.id,
                 reference: reference.trim() || null,
                 notes: notes.trim() || null,
                 occurred_at: occurredAt || null,
@@ -251,11 +258,9 @@ export default function CashMovementSheet({ visible, onClose, initialDirection =
 
             {/* Amount */}
             <Text style={[styles.label, { color: colors.tabBarInactive }]}>Amount (KES)</Text>
-            <TextInput
-              style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+            <MoneyInput
+              icon="cash-outline"
               placeholder="0.00"
-              placeholderTextColor={colors.tabBarInactive}
-              keyboardType="numeric"
               value={amount}
               onChangeText={setAmount}
             />

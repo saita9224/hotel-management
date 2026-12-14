@@ -20,6 +20,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useTheme } from "../../hooks/useTheme";
 import { usePOS } from "../../context/POSContext";
+import MoneyInput from "../common/MoneyInput";
 
 export default function OpenSessionModal({ visible, onClose, onSuccess }) {
   const { colors } = useTheme();
@@ -90,12 +91,10 @@ export default function OpenSessionModal({ visible, onClose, onSuccess }) {
             </Text>
 
             <Text style={[styles.label, { color: colors.tabBarInactive }]}>Opening Cash (KES)</Text>
-            <TextInput
+            <MoneyInput
               autoFocus
-              style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+              icon="cash-outline"
               placeholder="0.00"
-              placeholderTextColor={colors.tabBarInactive}
-              keyboardType="numeric"
               value={openingCash}
               onChangeText={setOpeningCash}
               returnKeyType="done"

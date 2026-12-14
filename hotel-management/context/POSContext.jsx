@@ -26,6 +26,7 @@ import {
   addMenuOrderItemService,
   submitOrderService,
   submitPosOrderService,
+  submitNonPosSaleService,
   recallOrderService,
   acceptPaymentService,
   createCreditService,
@@ -49,6 +50,8 @@ import { OrderItemRepository } from "../database/repositories/orderItemRepositor
 import { MenuRepository } from "../database/repositories/menuRepository";
 import { CreditAccountRepository } from "../database/repositories/creditAccountRepository";
 import { CashMovementRepository } from "../database/repositories/cashMovementRepository";
+import { SalaryPaymentRepository } from "../database/repositories/salaryPaymentRepository";
+import { ExpensePaymentRepository } from "../database/repositories/expensePaymentRepository";
 import { EmployeeRepository } from "../database/repositories/employeeRepository";
 
 const POSContext = createContext();
@@ -357,7 +360,7 @@ export const POSProvider = ({ children }) => {
       setReceipts([]);
       setCashierQueue([]);
       setOpenReceipts([]);
-      SessionRepository.upsert({
+      await SessionRepository.upsert({
         id: s.id,
         employee_id: s.employee?.id ?? null,
         employee_name: s.employee?.name ?? null,
@@ -1035,6 +1038,58 @@ export const POSProvider = ({ children }) => {
     }
   };
 
+  // ── Non-POS Sale ─────────────────────────────────────
+  // Requires connectivity — the backend infers COGS from live
+  // stock movement data, so there is no offline equivalent.
+
+  const submitNonPosSale = async ({
+    sessionId,
+    totalAmount,
+    stockReasonId = null,
+    stockMovementIds = null,
+    occurredAfter = null,
+    occurredBefore = null,
+    discount = 0,
+    tableNote = "",
+    clientId = null,
+    orderClientId = null,
+    allowVariance = true,
+  } = {}) => {
+    if (!isOnline) {
+      throw new Error("Non-POS sales require an internet connection.");
+    }
+    if (!sessionId) throw new Error("No active POS session.");
+
+    const result = await submitNonPosSaleService({
+      sessionId,
+      totalAmount,
+      stockReasonId,
+      stockMovementIds,
+      occurredAfter,
+      occurredBefore,
+      discount,
+      tableNote,
+      clientId: clientId || Crypto.randomUUID(),
+      orderClientId: orderClientId || Crypto.randomUUID(),
+      allowVariance,
+    });
+
+    // The backend created a real receipt — reflect it locally so it
+    // shows up in the session's receipt list / cashier queue.
+    const receipt = result.receipt;
+    if (receipt) {
+      await persistSubmittedReceipt(receipt, { sessionId, synced: true })
+        .catch((err) => console.warn("Failed to persist non-POS receipt locally:", err));
+      setReceipts((prev) => {
+        const exists = prev.some((r) => String(r.id) === String(receipt.id));
+        if (exists) return prev.map((r) => (String(r.id) === String(receipt.id) ? receipt : r));
+        return [receipt, ...prev];
+      });
+    }
+
+    return result;
+  };
+
   const submitOrder = async (receiptId, cartItems = [], forceOffline = false) => {
     if (forceOffline || !isOnline) {
       await enqueueMutation("SUBMIT_ORDER", { receipt_id: receiptId });
@@ -1356,8 +1411,8 @@ export const POSProvider = ({ children }) => {
 
   // Local approximation of the backend cashPositionReport for offline /
   // missing reports.view_cash permission. Mirrors backend filters:
-  // CASH payments on session receipts + CASH movements IN - OUT.
-  // Salary-payment exclusion is not replicated locally (approximation).
+  // CASH payments on session receipts + CASH movements IN - OUT
+  // - CASH salary/expense payments not already recorded as movements.
   const computeLocalCashPosition = async (sessionId) => {
     const sess = await SessionRepository.findById(String(sessionId));
     const openingCash = Number(sess?.opening_cash ?? session?.opening_cash ?? 0);
@@ -1381,6 +1436,8 @@ export const POSProvider = ({ children }) => {
     let cashIn = 0;
     let cashOut = 0;
     const outByCategory = {};
+    const linkedExpensePaymentIds = new Set();
+    const linkedSalaryPaymentIds = new Set();
     for (const m of movements) {
       if (String(m.method || "CASH").toUpperCase() !== "CASH") continue;
       const amt = Number(m.amount || 0);
@@ -1390,15 +1447,53 @@ export const POSProvider = ({ children }) => {
         cashOut += amt;
         outByCategory[m.category] = (outByCategory[m.category] || 0) + amt;
       }
+      if (m.expense_payment_id) linkedExpensePaymentIds.add(String(m.expense_payment_id));
+      if (m.salary_payment_id) linkedSalaryPaymentIds.add(String(m.salary_payment_id));
     }
 
-    const expectedCash = openingCash + cashSales + cashIn - cashOut;
+    // Salary/expense cash-outs have no pos_session_id — attribute by
+    // paid_at inside the session window, excluding payments already
+    // represented as cash_movements.
+    const openedMs = sess?.opened_at ? new Date(sess.opened_at).getTime() : null;
+    const closedMs = sess?.closed_at ? new Date(sess.closed_at).getTime() : Date.now();
+    const inWindow = (iso) => {
+      const t = iso ? new Date(iso).getTime() : null;
+      return t != null && openedMs != null && t >= openedMs && t < closedMs;
+    };
+
+    const [salaryPayments, expensePayments] = await Promise.all([
+      SalaryPaymentRepository.findAll().catch(() => []),
+      ExpensePaymentRepository.findAll().catch(() => []),
+    ]);
+
+    let salaryCashOut = 0;
+    for (const sp of salaryPayments) {
+      if (linkedSalaryPaymentIds.has(String(sp.id))) continue;
+      if (String(sp.payment_method || "").toUpperCase() !== "CASH") continue;
+      if (!inWindow(sp.paid_at)) continue;
+      salaryCashOut += Number(sp.amount || 0);
+    }
+
+    let expenseCashOut = 0;
+    for (const ep of expensePayments) {
+      if (linkedExpensePaymentIds.has(String(ep.id))) continue;
+      const method = ep.method != null && ep.method !== ""
+        ? String(ep.method).toUpperCase()
+        : "CASH";
+      if (method !== "CASH") continue;
+      const attributed = String(ep.pos_session_id) === String(sessionId)
+        || inWindow(ep.paid_at);
+      if (attributed) expenseCashOut += Number(ep.amount || 0);
+    }
+
+    const expectedCash = openingCash + cashSales + cashIn - cashOut - salaryCashOut - expenseCashOut;
     return {
       opening_cash: openingCash,
       cash_sales: cashSales,
       cash_in_movements: cashIn,
       cash_out_movements: cashOut,
-      salary_cash_out: 0,
+      salary_cash_out: salaryCashOut,
+      expense_cash_out: expenseCashOut,
       expected_cash: expectedCash,
       closing_cash: closingCash,
       // variance = closing_cash - expected_cash (positive = overage)
@@ -1611,10 +1706,10 @@ export const POSProvider = ({ children }) => {
       createReceipt, startNewReceipt, clearActiveReceipt, getMyPendingReceipts,
       deleteDraftReceipt,
       createOrder, addOrderItem, addMenuOrderItem,
-      submitOrder, submitPosOrder, recallOrder,
+      submitOrder, submitPosOrder, submitNonPosSale, recallOrder,
       acceptPayment, createCredit, settleCredit, refundReceipt, recordCashMovement,
       cashMovements, cashPosition, loadCashMovements, loadCashPosition,
-      getSummary, getCashierSummary,
+      getSummary, getCashierSummary, getActiveSession: getActiveSessionLocal,
     }),
     [
       session, receipts, cashierQueue, openReceipts,

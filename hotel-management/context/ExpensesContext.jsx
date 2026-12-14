@@ -14,6 +14,7 @@ import { enqueueMutation } from "../database/syncQueue";
 import { ExpenseRepository } from "../database/repositories/expenseRepository";
 import { ProductRepository } from "../database/repositories/productRepository";
 import { ExpensePaymentRepository } from "../database/repositories/expensePaymentRepository";
+import { SessionRepository } from "../database/repositories/sessionRepository";
 
 import {
   fetchAllExpenses,
@@ -33,6 +34,17 @@ export const useExpenses = () => useContext(ExpensesContext);
 
 const isNetworkError = (error) =>
   /network|failed to fetch|timed?\s*out|unreachable/i.test(String(error?.message || ""));
+
+// Expense cash must come out of an open POS session's drawer so that
+// per-session variance and cash position stay accurate.
+const NO_SESSION_MESSAGE =
+  "No POS session is open. Open a session before recording expense payments.";
+
+const requireActiveSession = async () => {
+  const session = await SessionRepository.getActive().catch(() => null);
+  if (!session) throw new Error(NO_SESSION_MESSAGE);
+  return session;
+};
 
 export const ExpensesProvider = ({ children }) => {
   const [expenses, setExpenses]   = useState([]);
@@ -77,6 +89,9 @@ export const ExpensesProvider = ({ children }) => {
         try {
           const paymentData = await fetchAllPayments();
           setPayments(paymentData);
+          // Persist payments locally — cash position / session variance
+          // reports read expense_payments from WatermelonDB.
+          await ExpensePaymentRepository.syncFromServer(paymentData);
         } catch (paymentErr) {
           console.error("Failed to fetch payments:", paymentErr);
         }
@@ -142,9 +157,17 @@ export const ExpensesProvider = ({ children }) => {
       const balance = Math.max(0, total - paid);
       const isFullyPaid = balance <= 0;
 
+      // Cash paid at creation must come out of an open session's drawer.
+      let posSessionId = null;
+      if (paid > 0) {
+        const session = await requireActiveSession();
+        posSessionId = session.id;
+      }
+
       const payload = {
         ...input,
         amount_paid: paid,
+        ...(posSessionId ? { pos_session_id: posSessionId } : {}),
       };
 
       const { clientId } = await enqueueMutation("CREATE_EXPENSE", payload);
@@ -230,6 +253,9 @@ export const ExpensesProvider = ({ children }) => {
       return { expense: mockExpense, matchedProduct };
     }
     try {
+      // Online path defaults amount_paid to 0 when omitted — only enforce
+      // the session requirement when cash actually changes hands.
+      if (Number(input.amount_paid || 0) > 0) await requireActiveSession();
       const result = await createExpenseService(input);
 
       // Store in local database
@@ -251,8 +277,15 @@ export const ExpensesProvider = ({ children }) => {
   // =====================================================
 
   const payBalance = async (expenseId, amount, paidAt = null, forceOffline = false) => {
+    // Every balance payment moves cash — require an open session.
+    const session = await requireActiveSession();
     if (forceOffline || !isOnline) {
-      const { clientId } = await enqueueMutation("PAY_BALANCE", { expenseId, amount, paid_at: paidAt || null });
+      const { clientId } = await enqueueMutation("PAY_BALANCE", {
+        expenseId,
+        amount,
+        paid_at: paidAt || null,
+        pos_session_id: session.id,
+      });
       await refreshQueueCount();
 
       // Record a local expense_payments row so pull-applied aggregates stay consistent
@@ -260,6 +293,7 @@ export const ExpensesProvider = ({ children }) => {
         id: clientId,
         expense_id: String(expenseId),
         amount: Number(amount),
+        pos_session_id: session.id,
         paid_at: paidAt || new Date().toISOString(),
         is_backdated: Boolean(paidAt && new Date(paidAt).toDateString() !== new Date().toDateString()),
         synced: false,

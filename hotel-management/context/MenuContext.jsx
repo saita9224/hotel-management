@@ -22,13 +22,39 @@ import {
 } from "../services/menuService";
 import { useOffline } from "./OfflineContext";
 import { MenuRepository } from "../database/repositories/menuRepository";
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (v) => typeof v === "string" && UUID_RE.test(v);
+import { ProductRepository } from "../database/repositories/productRepository";
 
 const isNetworkError = (err) => {
   const msg = String(err?.message || "").toLowerCase();
   return msg.includes("network") || msg.includes("fetch") || msg.includes("timeout") || msg.includes("offline");
+};
+
+// Server product ids are not reliably distinguishable from client UUIDs by
+// format, so use the local synced flag: unsynced local products must be sent
+// as product_client_id, while synced/server products use product_id.
+const resolveProductPayloadRef = async (productId) => {
+  if (productId == null || productId === "") {
+    return { product_id: null, product_client_id: null };
+  }
+  const pid = String(productId);
+  try {
+    const product = await ProductRepository.findById(pid);
+    if (product && product.synced === false) {
+      return { product_id: null, product_client_id: pid };
+    }
+  } catch {}
+  return { product_id: pid, product_client_id: null };
+};
+
+// Menu items created offline live locally under their client UUID with
+// synced=false. Once synced they get a server id and synced=true, so the
+// server id must be sent as item_id even when it is UUID-shaped.
+const resolveMenuItemPayloadRef = (itemId, existing) => {
+  const idStr = String(itemId);
+  if (existing?.synced === false) {
+    return { item_id: null, item_client_id: existing.client_id || idStr };
+  }
+  return { item_id: idStr, item_client_id: null };
 };
 
 const MenuContext = createContext();
@@ -101,11 +127,11 @@ export const MenuProvider = ({ children }) => {
       setMenuItems(safeItems);
       setUnpricedItems(Array.isArray(unpriced) ? unpriced : []);
       setMenuCategories(Array.isArray(categories) && categories.length ? categories : DEFAULT_MENU_CATEGORIES);
-    } catch (err) {
+    } catch (_err) {
       // Network failure — fall back to the local WatermelonDB cache
       try {
         setMenuItems(await loadLocalMenu());
-      } catch (e) {
+      } catch (_e) {
         // Keep existing state on error rather than blowing up the UI
       }
     } finally {
@@ -116,9 +142,10 @@ export const MenuProvider = ({ children }) => {
   const createMenuItem = async (input, forceOffline = false) => {
     const clientId = input.client_id || Crypto.randomUUID();
     const isAvailable = input.is_available ?? true;
+    const productId = input.product_id ? String(input.product_id) : null;
+    const productRef = await resolveProductPayloadRef(productId);
 
-    if (forceOffline || !isOnline) {
-      const productId = input.product_id ? String(input.product_id) : null;
+    if (forceOffline || !isOnline || productRef.product_client_id) {
       await enqueueMutation(
         "CREATE_MENU_ITEM",
         {
@@ -129,8 +156,8 @@ export const MenuProvider = ({ children }) => {
           category: input.category || "other",
           is_pinned: Boolean(input.is_pinned),
           is_available: Boolean(isAvailable),
-          product_id: productId && !isUuid(productId) ? productId : null,
-          ...(productId && isUuid(productId) ? { product_client_id: productId } : {}),
+          product_id: productRef.product_id,
+          ...(productRef.product_client_id ? { product_client_id: productRef.product_client_id } : {}),
           ...(input.stock_reason_id != null ? { stock_reason_id: String(input.stock_reason_id) } : {}),
         },
         { clientId }
@@ -189,13 +216,13 @@ export const MenuProvider = ({ children }) => {
 
   const updateMenuItem = async (input, forceOffline = false) => {
     const itemId = String(input.item_id);
+    const existing = menuItems.find((m) => String(m.id) === itemId) || (await MenuRepository.findById(itemId));
 
-    if (forceOffline || !isOnline) {
-      const existing = menuItems.find((m) => String(m.id) === itemId) || (await MenuRepository.findById(itemId));
-      const itemClientId = existing?.client_id || (isUuid(itemId) ? itemId : null);
+    if (forceOffline || !isOnline || existing?.synced === false) {
+      const itemRef = resolveMenuItemPayloadRef(itemId, existing);
       const payload = {
-        ...(isUuid(itemId) ? {} : { item_id: itemId }),
-        ...(itemClientId ? { item_client_id: itemClientId } : {}),
+        ...(itemRef.item_id ? { item_id: itemRef.item_id } : {}),
+        ...(itemRef.item_client_id ? { item_client_id: itemRef.item_client_id } : {}),
         ...(input.name !== undefined && input.name !== null ? { name: input.name } : {}),
         ...(input.emoji !== undefined ? { emoji: input.emoji } : {}),
         ...(input.price !== undefined && input.price !== null ? { price: Number(input.price) } : {}),
@@ -262,12 +289,13 @@ export const MenuProvider = ({ children }) => {
 
   const deleteMenuItem = async (itemId, forceOffline = false) => {
     const idStr = String(itemId);
-    if (forceOffline || !isOnline) {
-      const existing = menuItems.find((m) => String(m.id) === idStr) || (await MenuRepository.findById(idStr));
-      const itemClientId = existing?.client_id || (isUuid(idStr) ? idStr : null);
+    const existing = menuItems.find((m) => String(m.id) === idStr) || (await MenuRepository.findById(idStr));
+
+    if (forceOffline || !isOnline || existing?.synced === false) {
+      const itemRef = resolveMenuItemPayloadRef(idStr, existing);
       await enqueueMutation("DELETE_MENU_ITEM", {
-        ...(isUuid(idStr) ? {} : { item_id: idStr }),
-        ...(itemClientId ? { item_client_id: itemClientId } : {}),
+        ...(itemRef.item_id ? { item_id: itemRef.item_id } : {}),
+        ...(itemRef.item_client_id ? { item_client_id: itemRef.item_client_id } : {}),
       });
       await refreshQueueCount?.();
       await MenuRepository.replaceIngredients(idStr, []).catch(() => {});
@@ -290,19 +318,22 @@ export const MenuProvider = ({ children }) => {
   };
 
   const getMenuItemRecipe = async (itemId) => {
-    if (!isOnline) {
-      const ings = await MenuRepository.getIngredients(itemId);
+    const idStr = String(itemId);
+    const existing = menuItems.find((m) => String(m.id) === idStr) || (await MenuRepository.findById(idStr));
+    if (!isOnline || existing?.synced === false) {
+      const ings = await MenuRepository.getIngredients(idStr);
       return ings.map((i) => ({
         id: i.id,
         client_id: i.client_id || null,
         product_id: i.product_id,
+        product_client_id: i.product_client_id || null,
         product_name: i.product_name,
         unit: i.unit,
         quantity: i.quantity,
       }));
     }
-    const recipe = await fetchMenuItemRecipe(itemId);
-    await MenuRepository.replaceIngredients(itemId, recipe).catch(() => {});
+    const recipe = await fetchMenuItemRecipe(idStr);
+    await MenuRepository.replaceIngredients(idStr, recipe).catch(() => {});
     return recipe;
   };
 
@@ -313,21 +344,25 @@ export const MenuProvider = ({ children }) => {
       client_id: ing.client_id || Crypto.randomUUID(),
     }));
 
-    if (forceOffline || !isOnline) {
-      const existing = menuItems.find((m) => String(m.id) === idStr) || (await MenuRepository.findById(idStr));
-      const itemClientId = existing?.client_id || (isUuid(idStr) ? idStr : null);
-      await enqueueMutation("SET_MENU_ITEM_INGREDIENTS", {
-        ...(isUuid(idStr) ? {} : { item_id: idStr }),
-        ...(itemClientId ? { item_client_id: itemClientId } : {}),
-        ingredients: enrichedIngredients.map((ing) => {
-          const pid = String(ing.product_id);
+    const existing = menuItems.find((m) => String(m.id) === idStr) || (await MenuRepository.findById(idStr));
+
+    if (forceOffline || !isOnline || existing?.synced === false) {
+      const itemRef = resolveMenuItemPayloadRef(idStr, existing);
+      const payloadIngredients = await Promise.all(
+        enrichedIngredients.map(async (ing) => {
+          const productRef = await resolveProductPayloadRef(ing.product_id);
           return {
             client_id: ing.client_id,
-            ...(isUuid(pid) ? { product_client_id: pid } : { product_id: pid }),
-            ...(ing.product_client_id && !isUuid(pid) ? { product_client_id: ing.product_client_id } : {}),
+            ...(productRef.product_id ? { product_id: productRef.product_id } : {}),
+            ...(productRef.product_client_id ? { product_client_id: productRef.product_client_id } : {}),
             quantity: Number(ing.quantity),
           };
-        }),
+        })
+      );
+      await enqueueMutation("SET_MENU_ITEM_INGREDIENTS", {
+        ...(itemRef.item_id ? { item_id: itemRef.item_id } : {}),
+        ...(itemRef.item_client_id ? { item_client_id: itemRef.item_client_id } : {}),
+        ingredients: payloadIngredients,
       });
       await refreshQueueCount?.();
       await MenuRepository.replaceIngredients(idStr, enrichedIngredients);

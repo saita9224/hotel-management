@@ -708,6 +708,68 @@ export const InventoryProvider = ({ children }) => {
   };
 
   // =====================================================
+  // KITCHEN BALANCE RETURN
+  // Records unused issued stock back as IN, linked to the
+  // consumption reason via balanceReturnForReasonId so
+  // non-POS inference and the variance report net correctly.
+  // Online-only — pushSync has no handler for this yet.
+  // =====================================================
+
+  const recordKitchenReturns = async ({
+    consumption_reason_id,
+    items,               // [{ product_id, quantity }]
+    notes = null,
+    occurred_at = null,
+  }) => {
+    if (!isOnline) {
+      throw new Error("Balance return requires an internet connection.");
+    }
+    if (!items?.length) {
+      throw new Error("No return quantities entered.");
+    }
+
+    // Resolve the KITCHEN_RETURN IN reason code from cached reasons;
+    // fall back to the literal code the backend expects.
+    const inReasons = getReasonsForDirection("IN");
+    const returnReason =
+      inReasons.find((r) => String(r.code).toUpperCase() === "KITCHEN_RETURN") || null;
+
+    const results = [];
+    for (const item of items) {
+      const qty = Number(item.quantity);
+      if (!qty || qty <= 0) continue;
+      results.push(await addStockService({
+        product_id:            item.product_id,
+        quantity:              qty,
+        reason:                returnReason?.code || "KITCHEN_RETURN",
+        funded_by_business:    false,
+        notes:                 notes || "Balance return",
+        occurred_at:           occurred_at || null,
+        balance_return_for_reason_id: consumption_reason_id,
+        client_id:             Crypto.randomUUID(),
+      }));
+    }
+
+    await loadProducts();
+    return results;
+  };
+
+  const recordKitchenReturn = async ({
+    product_id,
+    quantity,
+    consumption_reason_id,
+    notes = null,
+    occurred_at = null,
+  }) => {
+    return recordKitchenReturns({
+      consumption_reason_id,
+      items: [{ product_id, quantity }],
+      notes,
+      occurred_at,
+    });
+  };
+
+  // =====================================================
   // DEDUCT STOCK
   // =====================================================
 
@@ -1102,6 +1164,8 @@ export const InventoryProvider = ({ children }) => {
       createProductWithStock,
       addStock,
       addStockFromExpense,
+      recordKitchenReturn,
+      recordKitchenReturns,
       deductStock,
       searchProducts,
       getProductMovements,

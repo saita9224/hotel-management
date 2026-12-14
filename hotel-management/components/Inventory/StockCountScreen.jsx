@@ -17,10 +17,14 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 
 import { useInventory } from "../../context/InventoryContext";
+import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../hooks/useTheme";
+import { hasPermission, PERMISSIONS } from "../../utils/permissions";
 import SearchBar from "../common/SearchBar";
 import SearchSuggestions from "../common/SearchSuggestions";
 import EmptyState from "../common/EmptyState";
+import NumberInput from "../common/NumberInput";
+import BalanceReturnSheet from "./BalanceReturnSheet";
 
 const formatQty = (v) => Number(v || 0).toLocaleString("en-KE", {
   minimumFractionDigits: 0,
@@ -55,10 +59,14 @@ const pill = StyleSheet.create({
 // ══════════════════════════════════════════════════════════
 
 function CountEntryPhase({ products, onSubmit, colors }) {
+  const { permissions = [] } = useAuth();
+  const canStockIn =
+    permissions.includes("*") || hasPermission(permissions, PERMISSIONS.INVENTORY_STOCK_IN);
   const [counts,     setCounts]     = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [filter,     setFilter]     = useState("");
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
+  const [showKitchenReturn, setShowKitchenReturn] = useState(false);
   const listRef = useRef(null);
 
   const scrollToProduct = (productId) => {
@@ -188,21 +196,14 @@ function CountEntryPhase({ products, onSubmit, colors }) {
         </View>
 
         <View style={styles.inputWrap}>
-          <TextInput
-            style={[
-              styles.countInput,
-              {
-                borderColor:     entered ? colors.accent : colors.border,
-                color:           colors.text,
-                backgroundColor: colors.background,
-              },
-            ]}
-            keyboardType="decimal-pad"
+          <NumberInput
             placeholder="Qty"
-            placeholderTextColor={colors.tabBarInactive}
             value={value}
             onChangeText={(v) => updateCount(product.id, v)}
             onFocus={() => scrollToProduct(product.id)}
+            borderColor={entered ? colors.accent : null}
+            containerStyle={{ width: 90 }}
+            inputStyle={{ textAlign: "center" }}
           />
           <Text style={{ color: colors.tabBarInactive, fontSize: 11, marginTop: 2 }}>
             {product.unit}
@@ -238,7 +239,24 @@ function CountEntryPhase({ products, onSubmit, colors }) {
             ]} />
           </View>
         </View>
+
+        {canStockIn && (
+          <TouchableOpacity
+            style={[styles.balanceReturnBtn, { borderColor: colors.accent + "60", backgroundColor: colors.accent + "12" }]}
+            onPress={() => setShowKitchenReturn(true)}
+          >
+            <Ionicons name="arrow-undo-outline" size={16} color={colors.accent} />
+            <Text style={{ color: colors.accent, fontWeight: "700", fontSize: 13, marginLeft: 6 }}>
+              Balance Return
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
+
+      <BalanceReturnSheet
+        visible={showKitchenReturn}
+        onClose={() => setShowKitchenReturn(false)}
+      />
 
       {/* Search */}
       <SearchBar
@@ -631,6 +649,7 @@ const styles = StyleSheet.create({
   phaseTitle:  { fontSize: 20, fontWeight: "700" },
 
   progressRow: { marginTop: 10, gap: 6 },
+  balanceReturnBtn: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", borderWidth: 1, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12, marginTop: 10 },
   progressBar: { height: 4, borderRadius: 2, overflow: "hidden", marginTop: 4 },
   progressFill:{ height: "100%", borderRadius: 2 },
 

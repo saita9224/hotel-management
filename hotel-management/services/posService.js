@@ -156,6 +156,7 @@ const normalizeCashPosition = (r) => ({
   cash_in_movements: Number(r.cashInMovements ?? 0),
   cash_out_movements: Number(r.cashOutMovements ?? 0),
   salary_cash_out:   Number(r.salaryCashOut ?? 0),
+  expense_cash_out:  Number(r.expenseCashOut ?? 0),
   expected_cash:     Number(r.expectedCash ?? 0),
   closing_cash:      Number(r.closingCash ?? 0),
   // variance = closing_cash - expected_cash (positive = overage)
@@ -440,6 +441,113 @@ export const submitPosOrderService = async ({
     }
   );
   return normalizeReceipt(data.submitPosOrder);
+};
+
+
+// ======================================================
+// NON-POS SALE
+// Reconciles supervisor-reported revenue against unreconciled
+// sale-related stock OUT movements (e.g. KITCHEN usage) to
+// infer COGS and create a single "Non-POS sale" receipt.
+// Requires an active POS session and pos.non_pos_sale permission.
+// ======================================================
+
+const normalizeNonPosInferredItem = (i) => ({
+  menu_item_id: i.menuItemId,
+  name:         i.name,
+  quantity:     Number(i.quantity ?? 0),
+  price:        Number(i.price ?? 0),
+  line_total:   Number(i.lineTotal ?? 0),
+  assumed:      Boolean(i.assumed),
+});
+
+const normalizeNonPosStockUsage = (s) => ({
+  product_id:    s.productId,
+  name:          s.name,
+  unit:          s.unit,
+  quantity:      Number(s.quantity ?? 0),
+  cost_per_unit: s.costPerUnit != null ? Number(s.costPerUnit) : null,
+  extended_cost: Number(s.extendedCost ?? 0),
+});
+
+const normalizeNonPosSaleResult = (r) => ({
+  receipt:            normalizeReceipt(r.receipt),
+  estimated_revenue:  Number(r.estimatedRevenue ?? 0),
+  estimated_quantity: Number(r.estimatedQuantity ?? 0),
+  implied_cogs:       Number(r.impliedCogs ?? 0),
+  variance:           r.variance != null ? Number(r.variance) : null,
+  assumed:            Boolean(r.assumed),
+  ambiguous:          Boolean(r.ambiguous),
+  invariant:          Boolean(r.invariant),
+  uncosted_products:  r.uncostedProducts ?? [],
+  inferred_items:     (r.inferredItems ?? []).map(normalizeNonPosInferredItem),
+  stock_usage:        (r.stockUsage ?? []).map(normalizeNonPosStockUsage),
+  already_existed:    Boolean(r.alreadyExisted),
+});
+
+export const submitNonPosSaleService = async ({
+  sessionId,
+  totalAmount,
+  stockReasonId = null,
+  stockMovementIds = null,
+  occurredAfter = null,
+  occurredBefore = null,
+  discount = 0,
+  tableNote = "",
+  clientId = null,
+  orderClientId = null,
+  allowVariance = true,
+}) => {
+  const data = await graphqlRequest(
+    `mutation($input: SubmitNonPosSaleInput!) {
+      submitNonPosSale(input: $input) {
+        receipt { ${RECEIPT_FIELDS} }
+        estimatedRevenue
+        estimatedQuantity
+        impliedCogs
+        variance
+        assumed
+        ambiguous
+        invariant
+        uncostedProducts
+        inferredItems {
+          menuItemId
+          name
+          quantity
+          price
+          lineTotal
+          assumed
+        }
+        stockUsage {
+          productId
+          name
+          unit
+          quantity
+          costPerUnit
+          extendedCost
+        }
+        alreadyExisted
+      }
+    }`,
+    {
+      input: {
+        sessionId:        sessionId ? String(sessionId) : null,
+        totalAmount:      Number(totalAmount),
+        stockReasonId:    stockReasonId ? String(stockReasonId) : null,
+        stockMovementIds: Array.isArray(stockMovementIds) && stockMovementIds.length > 0
+          ? stockMovementIds.map(String)
+          : null,
+        occurredAfter:    occurredAfter || null,
+        occurredBefore:   occurredBefore || null,
+        discount:         Number(discount ?? 0),
+        tableNote:        tableNote ?? "",
+        clientId:         clientId ?? null,
+        orderClientId:    orderClientId ?? null,
+        allowVariance:    Boolean(allowVariance),
+      },
+    }
+  );
+  return normalizeNonPosSaleResult(data.submitNonPosSale);
 };
 
 

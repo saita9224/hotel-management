@@ -19,6 +19,7 @@ import { useTheme } from "../../hooks/useTheme";  // 👈 fixed import
 import { useExpenses } from "../../context/ExpensesContext";
 import { useAuth } from "../../context/AuthContext";
 import BackdatePicker from "../common/BackdatePicker";
+import MoneyInput from "../common/MoneyInput";
 import { canBackdate, PERMISSIONS } from "../../utils/permissions";
 
 export default function ExpensePaymentsModal({ visible, onClose, expenseId }) {
@@ -108,13 +109,14 @@ export default function ExpensePaymentsModal({ visible, onClose, expenseId }) {
             />
           )}
 
-          <TextInput
+          <MoneyInput
+            icon="cash-outline"
             placeholder="Amount to pay"
-            placeholderTextColor={colors.tabBarInactive}
-            keyboardType="numeric"
             value={amount}
             onChangeText={setAmount}
-            style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+            onSubmitEditing={handlePay}
+            returnKeyType="done"
+            containerStyle={{ marginTop: 14, marginBottom: 12 }}
           />
 
           <TouchableOpacity

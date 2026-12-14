@@ -20,6 +20,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { useTheme } from "../../hooks/useTheme";
 import { usePOS } from "../../context/POSContext";
+import MoneyInput from "../common/MoneyInput";
 
 const formatKES = (v) =>
   Number(v || 0).toLocaleString("en-KE", {
@@ -158,6 +159,14 @@ export default function CloseSessionModal({ visible, onClose }) {
                       </Text>
                     </View>
                   )}
+                  {(cashPos.expense_cash_out ?? 0) > 0 && (
+                    <View style={styles.summaryRow}>
+                      <Text style={{ color: colors.tabBarInactive, fontSize: 13 }}>Expense Cash Out</Text>
+                      <Text style={{ color: colors.text, fontWeight: "600" }}>
+                        −KES {formatKES(cashPos.expense_cash_out)}
+                      </Text>
+                    </View>
+                  )}
                   {(cashPos.out_by_category || []).length > 0 && (
                     <View style={[styles.summaryRow, { flexDirection: "column", alignItems: "flex-start", gap: 4 }]}>
                       <Text style={{ color: colors.tabBarInactive, fontSize: 12 }}>Cash Out by Category</Text>
@@ -236,12 +245,10 @@ export default function CloseSessionModal({ visible, onClose }) {
             )}
 
             <Text style={[styles.label, { color: colors.tabBarInactive }]}>Closing Cash Count (KES)</Text>
-            <TextInput
+            <MoneyInput
               autoFocus
-              style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+              icon="cash-outline"
               placeholder="0.00"
-              placeholderTextColor={colors.tabBarInactive}
-              keyboardType="numeric"
               value={closingCash}
               onChangeText={setClosingCash}
               returnKeyType="done"

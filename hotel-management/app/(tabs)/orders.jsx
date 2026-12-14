@@ -27,6 +27,7 @@ import { useInventory } from "../../context/InventoryContext";
 import { useMenu } from "../../context/MenuContext";
 
 import POSScreen from "../../components/POS/POSScreen";
+import NonPosSaleSheet from "../../components/POS/NonPosSaleSheet";
 import ReceiptDetailSheet from "../../components/POS/ReceiptDetailSheet";
 import OpenSessionModal from "../../components/POS/OpenSessionModal";
 import CloseSessionModal from "../../components/POS/CloseSessionModal";
@@ -589,6 +590,7 @@ export default function OrdersScreen() {
     loadCashierData,
     loadUnsettledCredits,
     deleteDraftReceipt,
+    getActiveSession,
   } = usePOS();
   const { loadProducts } = useInventory();
   const { refreshMenu }  = useMenu();
@@ -599,6 +601,7 @@ export default function OrdersScreen() {
   // so mirror the bypass here or Admins won't see the cash FAB.
   const isAdmin = Array.isArray(roles) && roles.some((r) => String(r).toLowerCase() === "admin");
   const canCashMovement = isAdmin || (Array.isArray(permissions) && permissions.includes("pos.cash_movement"));
+  const canNonPosSale = isAdmin || (Array.isArray(permissions) && permissions.includes("pos.non_pos_sale"));
 
   const [activeView, setActiveView]               = useState("waiter");
   const [showPOS, setShowPOS]                     = useState(false);
@@ -612,6 +615,9 @@ export default function OrdersScreen() {
   const [draftActionReceipt, setDraftActionReceipt] = useState(null);
   const [deletingDraft, setDeletingDraft]         = useState(false);
   const [cashMovementDir, setCashMovementDir]     = useState(null);
+  const [pendingCashMovementDir, setPendingCashMovementDir] = useState(null);
+  const [showNonPosSale, setShowNonPosSale]       = useState(false);
+  const [pendingNonPosSale, setPendingNonPosSale] = useState(false);
 
   const slideAnim    = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
@@ -694,6 +700,38 @@ export default function OrdersScreen() {
     });
   }, []);
 
+  const openCashMovement = useCallback(async (direction = "OUT") => {
+    const activeSession = await getActiveSession().catch(() => null);
+    if (!activeSession) {
+      setPendingCashMovementDir(direction);
+      setShowOpenSession(true);
+      return;
+    }
+    setCashMovementDir(direction);
+  }, [getActiveSession]);
+
+  const openNonPosSale = useCallback(async () => {
+    const activeSession = await getActiveSession().catch(() => null);
+    if (!activeSession) {
+      setPendingNonPosSale(true);
+      setShowOpenSession(true);
+      return;
+    }
+    setShowNonPosSale(true);
+  }, [getActiveSession]);
+
+  const requireSessionForNonPosSale = useCallback(() => {
+    setPendingNonPosSale(true);
+    setShowNonPosSale(false);
+    setShowOpenSession(true);
+  }, []);
+
+  const requireSessionForCashMovement = useCallback(() => {
+    setPendingCashMovementDir(cashMovementDir || "OUT");
+    setCashMovementDir(null);
+    setShowOpenSession(true);
+  }, [cashMovementDir]);
+
   // ── Waiter receipt handlers ───────────────────────────
   const handleEditReceipt = useCallback((receipt) => {
     openPOS(receipt);
@@ -751,6 +789,7 @@ export default function OrdersScreen() {
   useEffect(() => {
     const onBack = () => {
       if (showPOS)            { closePOS(); return true; }
+      if (showNonPosSale)     { setShowNonPosSale(false); return true; }
       if (showCashierPayment) { setShowCashierPayment(false); return true; }
       if (showReceipt)        { setShowReceipt(false); return true; }
       if (draftActionReceipt) { closeDraftActions(); return true; }
@@ -758,7 +797,7 @@ export default function OrdersScreen() {
     };
     const sub = BackHandler.addEventListener("hardwareBackPress", onBack);
     return () => sub.remove();
-  }, [showPOS, showCashierPayment, showReceipt, draftActionReceipt, closeDraftActions]);
+  }, [showPOS, showNonPosSale, showCashierPayment, showReceipt, draftActionReceipt, closeDraftActions]);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -784,9 +823,20 @@ export default function OrdersScreen() {
 
       </SafeAreaView>
 
-      {/* FAB — waiter: new order, cashier: cash movement */}
+      {/* FAB — waiter: new order (+ non-POS sale if permitted), cashier: cash movement */}
       {activeView === "waiter" && (
         <View style={styles.fabContainer}>
+          {canNonPosSale && (
+            <TouchableOpacity
+              style={[styles.fab, styles.fabLabeled, { backgroundColor: "#BF5AF2", marginRight: 12 }]}
+              onPress={openNonPosSale}
+              accessibilityRole="button"
+              accessibilityLabel="Non-POS sale"
+            >
+              <Ionicons name="document-text-outline" size={22} color="#fff" />
+              <Text style={styles.fabLabel}>Non-POS</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={[styles.fab, styles.fabLabeled, { backgroundColor: colors.accent }]}
             onPress={() => openPOS(null)}
@@ -802,7 +852,7 @@ export default function OrdersScreen() {
         <View style={styles.fabContainer}>
           <TouchableOpacity
             style={[styles.fab, styles.fabLabeled, { backgroundColor: "#FF9F0A" }]}
-            onPress={() => setCashMovementDir("OUT")}
+            onPress={() => openCashMovement("OUT")}
             accessibilityRole="button"
             accessibilityLabel="Cash movement"
           >
@@ -849,12 +899,23 @@ export default function OrdersScreen() {
         onClose={() => {
           setShowOpenSession(false);
           setPendingOpenPOS(false);
+          setPendingCashMovementDir(null);
+          setPendingNonPosSale(false);
         }}
         onSuccess={(newSession) => {
           setShowOpenSession(false);
           if (pendingOpenPOS) {
             setPendingOpenPOS(false);
             openPOS(null, newSession);
+          }
+          if (pendingCashMovementDir) {
+            const direction = pendingCashMovementDir;
+            setPendingCashMovementDir(null);
+            setCashMovementDir(direction);
+          }
+          if (pendingNonPosSale) {
+            setPendingNonPosSale(false);
+            setShowNonPosSale(true);
           }
         }}
       />
@@ -866,6 +927,12 @@ export default function OrdersScreen() {
         visible={!!cashMovementDir}
         initialDirection={cashMovementDir || "OUT"}
         onClose={() => setCashMovementDir(null)}
+        onRequireSession={requireSessionForCashMovement}
+      />
+      <NonPosSaleSheet
+        visible={showNonPosSale}
+        onClose={() => setShowNonPosSale(false)}
+        onRequireSession={requireSessionForNonPosSale}
       />
       <DraftReceiptActions
         visible={!!draftActionReceipt}

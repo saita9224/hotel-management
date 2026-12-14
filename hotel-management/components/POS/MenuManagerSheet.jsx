@@ -24,6 +24,7 @@ import { useAuth } from "../../context/AuthContext";
 import { hasPermission, PERMISSIONS } from "../../utils/permissions";
 import EmojiPicker from "./EmojiPicker";
 import RecipeEditorSheet from "./RecipeEditorSheet";
+import MoneyInput from "../common/MoneyInput";
 
 const formatKES = (v) =>
   Number(v || 0).toLocaleString("en-KE", {
@@ -305,17 +306,12 @@ function UnpricedProductRow({ product, onAdded, categories, colors }) {
 
           {/* Price */}
           <Text style={[styles.label, { color: colors.tabBarInactive }]}>Price (KES)</Text>
-          <TextInput
-            style={[styles.input, {
-              borderColor: colors.border,
-              color: colors.text,
-              backgroundColor: colors.card,
-            }]}
+          <MoneyInput
+            icon="cash-outline"
             placeholder="0.00"
-            placeholderTextColor={colors.tabBarInactive}
-            keyboardType="numeric"
             value={price}
             onChangeText={setPrice}
+            containerStyle={{ backgroundColor: colors.card }}
           />
 
           {/* Category */}
@@ -424,13 +420,12 @@ function AddItemForm({ onDone, categories, colors }) {
 
       {/* Price */}
       <Text style={[styles.label, { color: colors.tabBarInactive }]}>Price (KES)</Text>
-      <TextInput
-        style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.card }]}
+      <MoneyInput
+        icon="cash-outline"
         placeholder="0.00"
-        placeholderTextColor={colors.tabBarInactive}
-        keyboardType="numeric"
         value={price}
         onChangeText={setPrice}
+        containerStyle={{ backgroundColor: colors.card }}
       />
 
       {/* Category */}
@@ -584,13 +579,12 @@ function MenuItemRow({ item, categories, colors, onOpenRecipe, canManageMenu }) 
 
         {/* Price */}
         <Text style={[styles.label, { color: colors.tabBarInactive }]}>Price (KES)</Text>
-        <TextInput
-          style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.card }]}
+        <MoneyInput
+          icon="cash-outline"
           placeholder="0.00"
-          placeholderTextColor={colors.tabBarInactive}
-          keyboardType="numeric"
           value={price}
           onChangeText={setPrice}
+          containerStyle={{ backgroundColor: colors.card }}
         />
 
         {/* Category */}

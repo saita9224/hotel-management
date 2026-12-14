@@ -6,7 +6,11 @@ import * as Crypto from 'expo-crypto';
 // Mutation types the backend SyncMutationTypeEnum accepts. Anything else
 // enqueued locally would fail GraphQL enum validation for the WHOLE
 // pushSync batch, so we never send these — they are parked as UNSUPPORTED.
+// Exception: UPDATE_BUSINESS_LOGO is handled by a dedicated upload path in
+// syncService.processOfflineQueue and is filtered out before pushSync, so
+// it is safe to keep PENDING here.
 export const SUPPORTED_MUTATIONS = new Set([
+  "UPDATE_BUSINESS_LOGO",
   "CREATE_RECEIPT",
   "CREATE_ORDER",
   "ADD_ORDER_ITEM",

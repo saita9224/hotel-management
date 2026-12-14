@@ -18,6 +18,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../hooks/useTheme";
 import { useHR } from "../../context/HRContext";
 import { useAuth } from "../../context/AuthContext";
+import MoneyInput from "../common/MoneyInput";
+import NumberInput from "../common/NumberInput";
 
 export default function HREmployeesTab() {
   const { colors } = useTheme();
@@ -255,11 +257,9 @@ export default function HREmployeesTab() {
 
               {/* Base Monthly */}
               <Text style={[styles.label, { color: colors.tabBarInactive }]}>Base Monthly (KES)</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+              <MoneyInput
+                icon="cash-outline"
                 placeholder="0.00"
-                placeholderTextColor={colors.tabBarInactive}
-                keyboardType="numeric"
                 value={contractForm.base_monthly}
                 onChangeText={(v) => updateField("base_monthly", v)}
               />
@@ -276,11 +276,11 @@ export default function HREmployeesTab() {
 
               {/* Late Threshold */}
               <Text style={[styles.label, { color: colors.tabBarInactive }]}>Late Threshold (mins)</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+              <NumberInput
+                icon="time-outline"
+                unit="mins"
+                decimal={false}
                 placeholder="15"
-                placeholderTextColor={colors.tabBarInactive}
-                keyboardType="numeric"
                 value={contractForm.late_threshold_mins}
                 onChangeText={(v) => updateField("late_threshold_mins", v)}
               />

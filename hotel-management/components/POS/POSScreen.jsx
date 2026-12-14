@@ -402,7 +402,7 @@ export default function POSScreen({ onClose, editReceipt = null }) {
     ...STATIC_PILLS,
     ...(menuCategories ?? []).map((cat) => ({
       key:  cat.key,
-      name: cat.label,
+      name: cat.name ?? cat.label ?? cat.key,
       icon: CATEGORY_ICON_MAP[cat.key] ?? "pricetag-outline",
     })),
   ], [menuCategories]);

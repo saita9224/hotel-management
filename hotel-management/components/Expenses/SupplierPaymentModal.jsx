@@ -12,6 +12,7 @@ import { useExpenses } from "../../context/ExpensesContext";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../hooks/useTheme";  // 👈 removed fonts
 import BackdatePicker from "../common/BackdatePicker";
+import MoneyInput from "../common/MoneyInput";
 import { canBackdate, PERMISSIONS } from "../../utils/permissions";
 
 export default function SupplierPaymentModal({ visible, onClose, supplierName, unpaidExpenses }) {
@@ -96,13 +97,11 @@ export default function SupplierPaymentModal({ visible, onClose, supplierName, u
           )}
 
           <Text style={[styles.label, { color: colors.tabBarInactive }]}>Amount to Pay</Text>
-          <TextInput
-            keyboardType="numeric"
+          <MoneyInput
+            icon="cash-outline"
             placeholder={`Max KES ${totalOutstanding.toFixed(2)}`}
-            placeholderTextColor={colors.tabBarInactive}
             value={amount}
             onChangeText={setAmount}
-            style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
             editable={!submitting}
             returnKeyType="done"
             onSubmitEditing={handleSubmit}

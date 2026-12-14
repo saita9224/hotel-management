@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View, StyleSheet, TouchableOpacity, Text,
   BackHandler, Animated, Dimensions, TouchableWithoutFeedback,
-  KeyboardAvoidingView, Platform, ScrollView,
+  KeyboardAvoidingView, Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -13,12 +13,14 @@ import { useNavigation } from "expo-router";
 
 import { useTheme } from "../../hooks/useTheme";  // 👈 replaced useColorScheme + Colors
 import { useExpenses } from "../../context/ExpensesContext";
+import { usePOS } from "../../context/POSContext";
 
 import ExpenseTable from "../../components/Expenses/ExpenseTable";
 import ExpenseForm from "../../components/Expenses/ExpenseForm";
 import ExpensePaymentsModal from "../../components/Expenses/ExpensePaymentsModal";
 import SupplierDebtSummary from "../../components/Expenses/SupplierDebtSummary";
 import SupplierExpenses from "../../components/Expenses/SupplierExpenses";
+import OpenSessionModal from "../../components/POS/OpenSessionModal";
 
 const SCREEN_HEIGHT = Dimensions.get("window").height;
 const SHEET_HEIGHT = SCREEN_HEIGHT * 0.82;
@@ -62,12 +64,15 @@ const toggle = StyleSheet.create({
 export default function ExpensesScreen() {
   const { colors } = useTheme();  // 👈 single source of truth
   const { expenses, loadExpenses, loadSuppliers } = useExpenses();
+  const { getActiveSession } = usePOS();
   const navigation = useNavigation();
 
   const [activeTab, setActiveTab] = useState("table");
   const [showForm, setShowForm] = useState(false);
   const [selectedExpenseId, setSelectedExpenseId] = useState(null);
   const [showPayments, setShowPayments] = useState(false);
+  const [showOpenSession, setShowOpenSession] = useState(false);
+  const [pendingPaymentExpenseId, setPendingPaymentExpenseId] = useState(null);
   const [selectedSupplier, setSelectedSupplier] = useState(null);
 
   const slideAnim = useRef(new Animated.Value(SHEET_HEIGHT)).current;
@@ -118,7 +123,16 @@ export default function ExpensesScreen() {
     return () => sub.remove();
   }, [showForm, showPayments, activeTab]);
 
-  const openPayments = (expenseId) => { setSelectedExpenseId(expenseId); setShowPayments(true); };
+  const openPayments = async (expenseId) => {
+    const activeSession = await getActiveSession().catch(() => null);
+    if (!activeSession) {
+      setPendingPaymentExpenseId(expenseId);
+      setShowOpenSession(true);
+      return;
+    }
+    setSelectedExpenseId(expenseId);
+    setShowPayments(true);
+  };
   const openSupplier = (supplierName) => { setSelectedSupplier(supplierName); setActiveTab("supplier"); };
   const closeSupplier = () => { setSelectedSupplier(null); setActiveTab("table"); };
 
@@ -157,10 +171,11 @@ export default function ExpensesScreen() {
             <View style={styles.dragHandleRow}>
               <View style={[styles.dragHandle, { backgroundColor: colors.border }]} />
             </View>
-            <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-              <ScrollView contentContainerStyle={{ paddingBottom: 32 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-                <ExpenseForm onClose={closeSheet} />
-              </ScrollView>
+            <KeyboardAvoidingView
+              behavior={Platform.OS === "ios" ? "padding" : "height"}
+              style={{ flex: 1 }}
+            >
+              <ExpenseForm onClose={closeSheet} />
             </KeyboardAvoidingView>
           </Animated.View>
         </>
@@ -170,6 +185,19 @@ export default function ExpensesScreen() {
         visible={showPayments}
         expenseId={selectedExpenseId}
         onClose={() => setShowPayments(false)}
+      />
+      <OpenSessionModal
+        visible={showOpenSession}
+        onClose={() => {
+          setShowOpenSession(false);
+          setPendingPaymentExpenseId(null);
+        }}
+        onSuccess={() => {
+          setShowOpenSession(false);
+          const expenseId = pendingPaymentExpenseId;
+          setPendingPaymentExpenseId(null);
+          if (expenseId) openPayments(expenseId);
+        }}
       />
     </View>
   );

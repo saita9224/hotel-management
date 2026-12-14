@@ -548,20 +548,22 @@ export async function localAttendanceReport(year, month) {
 // ── CASH POSITION REPORT ──────────────────────────────────────────────
 // Parity: reports/queries.py cash_position_report, period mode
 // (no pos_session_id filter). Sessions opened in range; payments/movements
-// filtered by created_at/occurred_at in range; salary cash out excludes
-// payments already recorded as cash_movements. Local deviation: movement
-// method null is treated as CASH (unsynced rows may lack method).
+// filtered by created_at/occurred_at in range; salary/expense cash out
+// excludes payments already recorded as cash_movements. Local deviation:
+// movement method null is treated as CASH (unsynced rows may lack method);
+// expense_payments method null is also treated as CASH for the same reason.
 
 export async function localCashPositionReport(startDate, endDate) {
   const [startMs, endMs] = rangeBounds(startDate, endDate);
   const inRange = (ms) => ms != null && ms >= startMs && ms < endMs;
 
-  const [sessions, receipts, payments, movements, salaryPayments] = await Promise.all([
+  const [sessions, receipts, payments, movements, salaryPayments, expensePayments] = await Promise.all([
     fetchAll("pos_sessions"),
     fetchReceipts(),
     fetchAll("payments"),
     fetchAll("cash_movements"),
     fetchAll("salary_payments"),
+    fetchAll("expense_payments"),
   ]);
 
   const receiptById = new Map(receipts.map((r) => [String(r.id), r]));
@@ -592,6 +594,7 @@ export async function localCashPositionReport(startDate, endDate) {
   let cashInMovements = 0;
   let cashOutMovements = 0;
   const linkedSalaryPaymentIds = new Set();
+  const linkedExpensePaymentIds = new Set();
   const outByCategory = new Map();
 
   for (const m of movements) {
@@ -610,6 +613,7 @@ export async function localCashPositionReport(startDate, endDate) {
       outByCategory.set(cat, b);
     }
     if (m.salaryPaymentId) linkedSalaryPaymentIds.add(String(m.salaryPaymentId));
+    if (m.expensePaymentId) linkedExpensePaymentIds.add(String(m.expensePaymentId));
   }
 
   let salaryCashOut = 0;
@@ -620,7 +624,18 @@ export async function localCashPositionReport(startDate, endDate) {
     salaryCashOut += num(sp.amount);
   }
 
-  const expectedCash = openingCash + cashSales + cashInMovements - cashOutMovements - salaryCashOut;
+  let expenseCashOut = 0;
+  for (const ep of expensePayments) {
+    if (linkedExpensePaymentIds.has(String(ep.id))) continue;
+    const method = ep.method != null && ep.method !== ""
+      ? String(ep.method).toUpperCase()
+      : "CASH";
+    if (method !== "CASH") continue;
+    if (!inRange(toMs(ep.paidAt))) continue;
+    expenseCashOut += num(ep.amount);
+  }
+
+  const expectedCash = openingCash + cashSales + cashInMovements - cashOutMovements - salaryCashOut - expenseCashOut;
   const variance = closingCash != null ? closingCash - expectedCash : null;
 
   return {
@@ -629,11 +644,199 @@ export async function localCashPositionReport(startDate, endDate) {
     cash_in_movements: cashInMovements,
     cash_out_movements: cashOutMovements,
     salary_cash_out: salaryCashOut,
+    expense_cash_out: expenseCashOut,
     expected_cash: expectedCash,
     closing_cash: closingCash,
     variance,
     out_by_category: [...outByCategory.values()].sort((a, b) => b.total - a.total),
   };
+}
+
+// ── SESSION CASH POSITIONS ────────────────────────────────────────────
+// Per-session expected-vs-counted cash for cashier accountability.
+// Mirrors localCashPositionReport but scoped to each pos_session:
+// cash sales = CASH payments on the session's receipts; movements are
+// attributed by pos_session_id; expense/salary cash-outs use
+// pos_session_id when present, else paid_at inside the session window.
+// Payments already recorded as cash_movements (expense_payment_id /
+// salary_payment_id) are excluded to avoid double counting.
+// Local deviations: expense_payments method null is treated as CASH
+// (unsynced rows lack method); salary payments require explicit CASH,
+// matching localCashPositionReport. Overlapping sessions can both claim
+// a window-attributed payment — sessions are expected to be sequential.
+
+export async function localSessionCashPositions(startDate, endDate) {
+  const [startMs, endMs] = rangeBounds(startDate, endDate);
+  const inRange = (ms) => ms != null && ms >= startMs && ms < endMs;
+
+  const [sessions, receipts, payments, movements, salaryPayments, expensePayments] = await Promise.all([
+    fetchAll("pos_sessions"),
+    fetchReceipts(),
+    fetchAll("payments"),
+    fetchAll("cash_movements"),
+    fetchAll("salary_payments"),
+    fetchAll("expense_payments"),
+  ]);
+
+  const receiptById = new Map(receipts.map((r) => [String(r.id), r]));
+  const receiptStatusCash = new Set(RECEIPT_CASH_STATUSES);
+  const isCashMovement = (m) => {
+    const method = m.method != null ? String(m.method).toUpperCase() : "CASH";
+    return method === "CASH";
+  };
+
+  // Payments already represented as cash_movements — exclude from direct sums.
+  const linkedExpensePaymentIds = new Set();
+  const linkedSalaryPaymentIds = new Set();
+  for (const m of movements) {
+    if (m.expensePaymentId) linkedExpensePaymentIds.add(String(m.expensePaymentId));
+    if (m.salaryPaymentId) linkedSalaryPaymentIds.add(String(m.salaryPaymentId));
+  }
+
+  const periodSessions = sessions
+    .filter((s) => inRange(toMs(s.openedAt)))
+    .sort((a, b) => toMs(b.openedAt) - toMs(a.openedAt));
+
+  const now = Date.now();
+  // Precompute each session's cash window once — reused for attribution
+  // and for detecting payments that fall outside every session.
+  const sessionWindows = periodSessions.map((s) => {
+    const openedMs = toMs(s.openedAt);
+    const closedMs = toMs(s.closedAt);
+    return {
+      sid: String(s.id),
+      openedMs,
+      closedMs,
+      windowEnd: closedMs ?? now,
+    };
+  });
+
+  const results = [];
+
+  for (const s of periodSessions) {
+    const sid = String(s.id);
+    const win = sessionWindows.find((w) => w.sid === sid);
+    const openedMs = win.openedMs;
+    const closedMs = win.closedMs;
+    const windowEnd = win.windowEnd;
+
+    let cashSales = 0;
+    for (const p of payments) {
+      if (String(p.method || "").toUpperCase() !== "CASH") continue;
+      const receipt = receiptById.get(String(p.receiptId));
+      if (!receipt || String(receipt.sessionId) !== sid) continue;
+      if (!receiptStatusCash.has(receipt.status)) continue;
+      cashSales += num(p.amount);
+    }
+
+    let cashIn = 0;
+    let cashOut = 0;
+    for (const m of movements) {
+      if (String(m.posSessionId) !== sid) continue;
+      if (!isCashMovement(m)) continue;
+      const amt = num(m.amount);
+      if (String(m.direction || "").toUpperCase() === "IN") cashIn += amt;
+      else cashOut += amt;
+    }
+
+    let expenseCashOut = 0;
+    for (const ep of expensePayments) {
+      if (linkedExpensePaymentIds.has(String(ep.id))) continue;
+      const method = ep.method != null && ep.method !== ""
+        ? String(ep.method).toUpperCase()
+        : "CASH";
+      if (method !== "CASH") continue;
+      const paidMs = toMs(ep.paidAt);
+      // pos_session_id is authoritative when it matches, but fall back to
+      // the session time window — the stored id can reference a session
+      // outside this period or a stale client id, which would otherwise
+      // drop the payment entirely.
+      const attributed = String(ep.posSessionId) === sid
+        || (paidMs != null && paidMs >= openedMs && paidMs < windowEnd);
+      if (attributed) expenseCashOut += num(ep.amount);
+    }
+
+    let salaryCashOut = 0;
+    for (const sp of salaryPayments) {
+      if (linkedSalaryPaymentIds.has(String(sp.id))) continue;
+      if (String(sp.paymentMethod || "").toUpperCase() !== "CASH") continue;
+      const paidMs = toMs(sp.paidAt);
+      if (paidMs == null || paidMs < openedMs || paidMs >= windowEnd) continue;
+      salaryCashOut += num(sp.amount);
+    }
+
+    const openingCash = num(s.openingCash);
+    const closingCash = s.closingCash != null ? num(s.closingCash) : null;
+    const expectedCash = openingCash + cashSales + cashIn - cashOut - expenseCashOut - salaryCashOut;
+    const variance = closingCash != null ? closingCash - expectedCash : null;
+
+    results.push({
+      id: sid,
+      employee_id: s.employeeId ?? null,
+      employee_name: s.employeeName ?? null,
+      is_active: Boolean(s.isActive) && closedMs == null,
+      opened_at: openedMs,
+      closed_at: closedMs,
+      opening_cash: openingCash,
+      cash_sales: cashSales,
+      cash_in_movements: cashIn,
+      cash_out_movements: cashOut,
+      expense_cash_out: expenseCashOut,
+      salary_cash_out: salaryCashOut,
+      expected_cash: expectedCash,
+      closing_cash: closingCash,
+      variance,
+    });
+  }
+
+  // CASH expense/salary payments inside the period range that no listed
+  // session claims (paid outside every session window, or tagged to a
+  // session outside this period). Surfaced so the tab reconciles with
+  // the period Cash Position report instead of silently dropping them.
+  const inPeriodRange = (ms) => ms != null && ms >= startMs && ms < endMs;
+  const matchesAnySession = (paidMs, posSessionId) =>
+    sessionWindows.some((w) =>
+      String(posSessionId) === w.sid
+      || (paidMs != null && paidMs >= w.openedMs && paidMs < w.windowEnd)
+    );
+
+  let unattributedExpenseCash = 0;
+  for (const ep of expensePayments) {
+    if (linkedExpensePaymentIds.has(String(ep.id))) continue;
+    const method = ep.method != null && ep.method !== ""
+      ? String(ep.method).toUpperCase()
+      : "CASH";
+    if (method !== "CASH") continue;
+    const paidMs = toMs(ep.paidAt);
+    if (!inPeriodRange(paidMs)) continue;
+    if (matchesAnySession(paidMs, ep.posSessionId)) continue;
+    unattributedExpenseCash += num(ep.amount);
+  }
+
+  let unattributedSalaryCash = 0;
+  for (const sp of salaryPayments) {
+    if (linkedSalaryPaymentIds.has(String(sp.id))) continue;
+    if (String(sp.paymentMethod || "").toUpperCase() !== "CASH") continue;
+    const paidMs = toMs(sp.paidAt);
+    if (!inPeriodRange(paidMs)) continue;
+    if (matchesAnySession(paidMs, null)) continue;
+    unattributedSalaryCash += num(sp.amount);
+  }
+
+  const closed = results.filter((r) => r.variance != null);
+  const summary = {
+    session_count: results.length,
+    closed_count: closed.length,
+    open_count: results.length - closed.length,
+    total_expected: results.reduce((a, r) => a + r.expected_cash, 0),
+    total_counted: closed.reduce((a, r) => a + (r.closing_cash || 0), 0),
+    total_variance: closed.reduce((a, r) => a + r.variance, 0),
+    short_count: closed.filter((r) => r.variance < -0.005).length,
+    unattributed_expense_cash: unattributedExpenseCash,
+    unattributed_salary_cash: unattributedSalaryCash,
+  };
+
+  return { sessions: results, summary };
 }
 
 // ── CREDIT EXPOSURE REPORT ────────────────────────────────────────────

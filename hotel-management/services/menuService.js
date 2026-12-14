@@ -8,8 +8,9 @@ import { graphqlRequest } from "../lib/graphql";
 const normalizeMenuItemIngredient = (ing) => ({
   id:           ing.id,
   client_id:    ing.clientId ?? ing.client_id ?? null,
-  product_id:   ing.productId,
-  product_name: ing.productName,
+  product_id:   ing.productId ?? ing.product_id ?? null,
+  product_client_id: ing.productClientId ?? ing.product_client_id ?? null,
+  product_name: ing.productName ?? ing.product_name ?? "",
   unit:         ing.unit ?? "",
   quantity:     Number(ing.quantity ?? 0),
 });
@@ -273,13 +274,18 @@ export const setMenuItemIngredientsService = async ({ item_id, ingredients }) =>
     {
       input: {
         itemId: String(item_id),
-        ingredients: (ingredients ?? []).map((ing) => ({
-          productId: String(ing.product_id),
-          quantity:  Number(ing.quantity),
-          ...(ing.client_id || ing.clientId
-            ? { clientId: String(ing.client_id ?? ing.clientId) }
-            : {}),
-        })),
+        ingredients: (ingredients ?? []).map((ing) => {
+          const productClientId = ing.product_client_id ?? ing.productClientId ?? null;
+          const productId = ing.product_id ?? ing.productId ?? null;
+          return {
+            productId: productClientId ? null : (productId ? String(productId) : null),
+            ...(productClientId ? { productClientId: String(productClientId) } : {}),
+            quantity: Number(ing.quantity),
+            ...(ing.client_id || ing.clientId
+              ? { clientId: String(ing.client_id ?? ing.clientId) }
+              : {}),
+          };
+        }),
       },
     }
   );

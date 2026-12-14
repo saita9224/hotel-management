@@ -11,8 +11,10 @@ import {
 } from "react-native";
 
 import { useExpenses } from "../../context/ExpensesContext";
+import { usePOS } from "../../context/POSContext";
 import { useTheme } from "../../hooks/useTheme";
 import SupplierPaymentModal from "./SupplierPaymentModal";
+import OpenSessionModal from "../POS/OpenSessionModal";
 
 const formatKES = (value) =>
   Number(value || 0).toLocaleString("en-KE", {
@@ -28,10 +30,13 @@ const formatDate = (val) => {
 
 export default function SupplierExpenses() {
   const { expenses } = useExpenses();
+  const { getActiveSession } = usePOS();
   const { colors } = useTheme();
 
   const [selectedSupplier, setSelectedSupplier] = useState(null);
   const [showPayModal, setShowPayModal] = useState(false);
+  const [showOpenSession, setShowOpenSession] = useState(false);
+  const [pendingPaySupplier, setPendingPaySupplier] = useState(false);
 
   /* ---------------- GROUP BY SUPPLIER ---------------- */
 
@@ -219,9 +224,15 @@ export default function SupplierExpenses() {
                 styles.paySupplierBtn,
                 { backgroundColor: hasOutstanding ? colors.accent : colors.border },
               ]}
-              onPress={() => {
+              onPress={async () => {
                 if (!hasOutstanding) {
                   Alert.alert("All Paid", "This supplier has no outstanding balance.");
+                  return;
+                }
+                const activeSession = await getActiveSession().catch(() => null);
+                if (!activeSession) {
+                  setPendingPaySupplier(true);
+                  setShowOpenSession(true);
                   return;
                 }
                 setShowPayModal(true);
@@ -271,6 +282,19 @@ export default function SupplierExpenses() {
           unpaidExpenses={unpaidExpenses}
         />
       )}
+      <OpenSessionModal
+        visible={showOpenSession}
+        onClose={() => {
+          setShowOpenSession(false);
+          setPendingPaySupplier(false);
+        }}
+        onSuccess={() => {
+          setShowOpenSession(false);
+          const shouldOpenPayment = pendingPaySupplier;
+          setPendingPaySupplier(false);
+          if (shouldOpenPayment) setShowPayModal(true);
+        }}
+      />
     </View>
   );
 }

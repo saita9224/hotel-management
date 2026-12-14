@@ -15,10 +15,12 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useInventory } from "../../context/InventoryContext";
 import { useOffline } from "../../context/OfflineContext";
 import { useTheme } from "../../hooks/useTheme";
+import MoneyInput from "../common/MoneyInput";
 
 const formatKES = (v) =>
   Number(v || 0).toLocaleString("en-KE", {
@@ -30,6 +32,7 @@ export default function ProductCostSheet({ visible, product, onClose }) {
   const { updateProductCost } = useInventory();
   const { isOnline } = useOffline();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [costText, setCostText] = useState("");
   const [costUnit, setCostUnit] = useState("base");
@@ -94,9 +97,12 @@ export default function ProductCostSheet({ visible, product, onClose }) {
     >
       <KeyboardAvoidingView
         style={styles.overlay}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border, paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
+          <View style={{ alignItems: "center", marginBottom: 8 }}>
+            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border }} />
+          </View>
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
@@ -114,22 +120,16 @@ export default function ProductCostSheet({ visible, product, onClose }) {
             </TouchableOpacity>
           </View>
 
-          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flexShrink: 1 }}>
             <Text style={[styles.label, { color: colors.tabBarInactive }]}>
               Cost Price (per {selectedPkg ? selectedPkg.label : product?.unit || "unit"})
             </Text>
-            <View style={[styles.inputRow, { borderColor: colors.border, backgroundColor: colors.background }]}>
-              <Text style={[styles.currency, { color: colors.tabBarInactive }]}>KES</Text>
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder="0.00 (leave empty to clear)"
-                placeholderTextColor={colors.tabBarInactive}
-                keyboardType="decimal-pad"
-                value={costText}
-                onChangeText={setCostText}
-                selectTextOnFocus
-              />
-            </View>
+            <MoneyInput
+              icon="cash-outline"
+              placeholder="0.00 (leave empty to clear)"
+              value={costText}
+              onChangeText={setCostText}
+            />
 
             {packagings.length > 0 && (
               <View style={styles.unitRow}>
@@ -183,27 +183,28 @@ export default function ProductCostSheet({ visible, product, onClose }) {
               </Text>
             )}
 
-            <View style={styles.footer}>
-              <TouchableOpacity
-                style={[styles.cancelBtn, { borderColor: colors.border }]}
-                onPress={onClose}
-                disabled={saving}
-              >
-                <Text style={{ color: colors.text, fontWeight: "600" }}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.saveBtn, { backgroundColor: colors.accent, opacity: saving ? 0.6 : 1 }]}
-                onPress={handleSave}
-                disabled={saving}
-              >
-                {saving ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Text style={{ color: "#fff", fontWeight: "700" }}>Save Cost</Text>
-                )}
-              </TouchableOpacity>
-            </View>
           </ScrollView>
+
+          <View style={styles.footer}>
+            <TouchableOpacity
+              style={[styles.cancelBtn, { borderColor: colors.border }]}
+              onPress={onClose}
+              disabled={saving}
+            >
+              <Text style={{ color: colors.text, fontWeight: "600" }}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.saveBtn, { backgroundColor: colors.accent, opacity: saving ? 0.6 : 1 }]}
+              onPress={handleSave}
+              disabled={saving}
+            >
+              {saving ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Text style={{ color: "#fff", fontWeight: "700" }}>Save Cost</Text>
+              )}
+            </TouchableOpacity>
+          </View>
         </View>
       </KeyboardAvoidingView>
     </Modal>

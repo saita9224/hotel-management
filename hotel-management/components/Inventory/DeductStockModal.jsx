@@ -20,6 +20,7 @@ import { useTheme } from "../../hooks/useTheme";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission, canBackdate, PERMISSIONS } from "../../utils/permissions";
 import BackdatePicker from "../common/BackdatePicker";
+import NumberInput from "../common/NumberInput";
 
 export default function DeductStockModal({ visible, product, onClose }) {
   const { deductStock, getReasonsForDirection } = useInventory();
@@ -41,9 +42,7 @@ export default function DeductStockModal({ visible, product, onClose }) {
   // Set default reason when modal opens or reasons load
   React.useEffect(() => {
     if (visible && outReasons.length > 0 && !reason) {
-      // Default to first reason or COOKING if it exists
-      const defaultReason = outReasons.find((r) => r.code === "COOKING") || outReasons[0];
-      setReason(defaultReason);
+      setReason(outReasons[0]);
     }
   }, [visible, outReasons, reason]);
 
@@ -178,11 +177,11 @@ export default function DeductStockModal({ visible, product, onClose }) {
 
           {/* Quantity */}
           <Text style={[styles.label, { color: colors.tabBarInactive }]}>Quantity to Deduct</Text>
-          <TextInput
-            keyboardType="numeric"
-            style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+          <NumberInput
+            icon="layers-outline"
+            unit={selectedPk ? selectedPk.label : product.unit}
+            max={maxInUnit}
             placeholder={`Max ${maxInUnit}`}
-            placeholderTextColor={colors.tabBarInactive}
             value={quantity}
             onChangeText={setQuantity}
             returnKeyType="next"

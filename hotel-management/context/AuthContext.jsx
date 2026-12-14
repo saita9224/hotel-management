@@ -24,6 +24,36 @@ import { getBusinessInfo, saveBusinessInfo } from "../services/businessInfoStore
 
 const AuthContext = createContext();
 
+// Tables that must survive logout's unsafeResetDatabase(): business_info
+// caches the tenant logo/name, and mutation_queue holds unsynced offline
+// writes (including pending logo uploads) that would otherwise be lost.
+const PRESERVED_TABLES = ["business_info", "mutation_queue"];
+
+const snapshotTableRows = async (tableName) => {
+  try {
+    const records = await database.get(tableName).query().fetch();
+    return records.map((r) => ({ ...r._raw }));
+  } catch {
+    return [];
+  }
+};
+
+const restoreTableRows = async (tableName, raws) => {
+  if (!raws || raws.length === 0) return;
+  const collection = database.get(tableName);
+  await database.write(async () => {
+    for (const raw of raws) {
+      await collection.create((record) => {
+        record._raw.id = raw.id;
+        for (const key of Object.keys(raw)) {
+          if (key === "id" || key.startsWith("_")) continue;
+          record._raw[key] = raw[key];
+        }
+      });
+    }
+  });
+};
+
 const GOOGLE_AUTH_MUTATION = `
   mutation GoogleAuth($idToken: String!, $businessName: String) {
     googleAuth(idToken: $idToken, businessName: $businessName) {
@@ -427,12 +457,29 @@ export function AuthProvider({ children }) {
     clearSessionState();
     setPinVerified(false);
 
+    const preserved = {};
+    for (const tableName of PRESERVED_TABLES) {
+      preserved[tableName] = await snapshotTableRows(tableName);
+    }
+
+    let resetSucceeded = false;
     try {
       await database.write(async () => {
         await database.unsafeResetDatabase();
       });
+      resetSucceeded = true;
     } catch (err) {
       console.error("Failed to reset local database on logout:", err);
+    }
+
+    if (resetSucceeded) {
+      for (const tableName of PRESERVED_TABLES) {
+        try {
+          await restoreTableRows(tableName, preserved[tableName]);
+        } catch (err) {
+          console.error(`Failed to restore ${tableName} after logout reset:`, err);
+        }
+      }
     }
   };
 

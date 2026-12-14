@@ -111,50 +111,57 @@ const normalizeCreditExposure = (d) => ({
 });
 
 const normalizeProfitLossReport = (d) => {
-  const revenue = Number(d.netRevenue ?? d.revenue ?? 0);
-  const cogs = Number(d.cogs ?? d.netCogs ?? 0);
-  const inventoryLoss = Number(d.inventoryLoss ?? 0);
-  const expenses = Number(d.operatingExpenses ?? d.expenses ?? 0);
+  const warnings = d.warnings ?? {};
+  const salesRevenue = Number(d.salesRevenue ?? d.netRevenue ?? d.revenue ?? 0);
+  const netRevenue = Number(d.netRevenue ?? d.salesRevenue ?? d.revenue ?? 0);
+  const salesCogs = Number(d.salesCogs ?? d.cogs ?? 0);
+  const netCogs = Number(d.netCogs ?? d.cogs ?? salesCogs);
+  const inventoryLoss = Number(d.inventoryLossTotal ?? d.inventoryLoss ?? 0);
+  const operatingExpenses = Number(d.operatingExpenses ?? d.expenses ?? 0);
   const payrollTotal = Number(d.payrollTotal ?? 0);
-  const grossProfit = d.grossProfit != null ? Number(d.grossProfit) : revenue - cogs;
+  const grossProfit = d.grossProfit != null
+    ? Number(d.grossProfit)
+    : netRevenue - netCogs;
   const grossProfitAfterLosses =
-    d.grossProfitAfterLosses != null
-      ? Number(d.grossProfitAfterLosses)
-      : grossProfit - inventoryLoss;
+    d.grossProfitAfterInventoryLosses != null
+      ? Number(d.grossProfitAfterInventoryLosses)
+      : d.grossProfitAfterLosses != null
+        ? Number(d.grossProfitAfterLosses)
+        : grossProfit - inventoryLoss;
   const netIncome =
     d.netProfit != null
       ? Number(d.netProfit)
       : d.netIncome != null
         ? Number(d.netIncome)
-        : grossProfitAfterLosses - expenses - payrollTotal;
+        : grossProfitAfterLosses - operatingExpenses - payrollTotal;
 
   return {
-    revenue,
-    net_revenue: revenue,
-    gross_revenue: d.grossRevenue != null ? Number(d.grossRevenue) : revenue,
-    refund_total: Number(d.refundTotal ?? 0),
-    cogs,
-    sales_cogs: d.salesCogs != null ? Number(d.salesCogs) : cogs,
-    refund_cogs: Number(d.refundCogs ?? 0),
+    revenue: netRevenue,
+    net_revenue: netRevenue,
+    gross_revenue: salesRevenue,
+    refund_total: Math.max(salesRevenue - netRevenue, 0),
+    cogs: netCogs,
+    sales_cogs: salesCogs,
+    refund_cogs: Math.max(salesCogs - netCogs, 0),
     gross_profit: grossProfit,
     gross_margin_percent:
       d.grossMarginPercent != null
         ? Number(d.grossMarginPercent)
-        : revenue > 0
-          ? (grossProfit / revenue) * 100
+        : netRevenue > 0
+          ? (grossProfit / netRevenue) * 100
           : 0,
     inventory_loss: inventoryLoss,
     gross_profit_after_losses: grossProfitAfterLosses,
-    expenses,
+    expenses: operatingExpenses,
     inventory_purchases: Number(d.inventoryPurchases ?? 0),
     payroll_total: payrollTotal,
     net_income: netIncome,
     warnings: {
-      receipts_with_zero_cogs: Number(d.receiptsWithZeroCogs ?? 0),
-      uncosted_revenue: Number(d.uncostedRevenue ?? 0),
-      uncosted_loss_quantity: Number(d.uncostedLossQuantity ?? 0),
+      receipts_with_zero_cogs: Number(warnings.receiptsWithZeroCogs ?? d.receiptsWithZeroCogs ?? 0),
+      uncosted_revenue: Number(warnings.uncostedRevenue ?? d.uncostedRevenue ?? 0),
+      uncosted_loss_quantity: Number(warnings.uncostedLossQuantity ?? d.uncostedLossQuantity ?? 0),
     },
-    inventory_loss_breakdown: (d.inventoryLossBreakdown ?? []).map((b) => ({
+    inventory_loss_breakdown: (warnings.inventoryLossBreakdown ?? d.inventoryLossBreakdown ?? []).map((b) => ({
       reason_code: b.reasonCode ?? null,
       reason_name: b.reasonName ?? b.reasonCode ?? "Other",
       quantity: Number(b.quantity ?? 0),
@@ -164,9 +171,9 @@ const normalizeProfitLossReport = (d) => {
     daily_breakdown: (d.dailyBreakdown ?? []).map((day) => ({
       date: day.date,
       revenue: Number(day.netRevenue ?? day.revenue ?? 0),
-      cogs: Number(day.cogs ?? 0),
+      cogs: Number(day.cogs ?? day.netCogs ?? 0),
       expenses: Number(day.operatingExpenses ?? day.expenses ?? 0),
-      inventory_loss: Number(day.inventoryLoss ?? 0),
+      inventory_loss: Number(day.inventoryLoss ?? day.inventoryLossTotal ?? 0),
       net_profit: Number(day.netProfit ?? day.netIncome ?? 0),
     })),
   };
@@ -370,6 +377,119 @@ export const fetchCreditExposureService = async () => {
 
 
 // ======================================================
+// POS VARIANCE & STOCK HEALTH REPORT
+// Remote-only — requires pos_stock_movements data that is
+// not synced to the local WatermelonDB schema.
+// ======================================================
+
+const normalizePosVarianceReport = (d) => ({
+  pos_implied_qty:          Number(d.posImpliedQty ?? 0),
+  inventory_deducted_qty:   Number(d.inventoryDeductedQty ?? 0),
+  variance_qty:             Number(d.varianceQty ?? 0),
+  pos_implied_cost:         Number(d.posImpliedCost ?? 0),
+  inventory_cost:           Number(d.inventoryCost ?? 0),
+  variance_cost:            Number(d.varianceCost ?? 0),
+  uncosted_product_count:   d.uncostedProductCount ?? 0,
+  zero_cogs_receipt_count:  d.zeroCogsReceiptCount ?? 0,
+  unreconciled_movement_count: d.unreconciledMovementCount ?? 0,
+  shared_reason_count:      d.sharedReasonCount ?? 0,
+  product_rows: (d.productRows ?? []).map((p) => ({
+    product_id:            p.productId,
+    product_name:          p.productName,
+    unit:                  p.unit,
+    pos_implied_qty:       Number(p.posImpliedQty ?? 0),
+    inventory_deducted_qty: Number(p.inventoryDeductedQty ?? 0),
+    variance_qty:          Number(p.varianceQty ?? 0),
+    cost_per_unit:         p.costPerUnit != null ? Number(p.costPerUnit) : null,
+    pos_implied_cost:      Number(p.posImpliedCost ?? 0),
+    inventory_cost:        Number(p.inventoryCost ?? 0),
+    variance_cost:         Number(p.varianceCost ?? 0),
+    not_deducted_movements: p.notDeductedMovements ?? 0,
+    status:                p.status,
+  })),
+  reason_rows: (d.reasonRows ?? []).map((r) => ({
+    reason_id:       r.reasonId,
+    reason_code:     r.reasonCode,
+    reason_name:     r.reasonName,
+    pos_menu_items:  r.posMenuItems ?? 0,
+    manual_out_qty:  Number(r.manualOutQty ?? 0),
+    manual_out_cost: Number(r.manualOutCost ?? 0),
+    status:          r.status,
+  })),
+  issues: (d.issues ?? []).map((i) => ({
+    kind:          i.kind,
+    product_id:    i.productId ?? null,
+    product_name:  i.productName ?? null,
+    menu_item_id:  i.menuItemId ?? null,
+    menu_item_name: i.menuItemName ?? null,
+    reason_code:   i.reasonCode ?? null,
+    receipt_number: i.receiptNumber ?? null,
+    quantity:      i.quantity != null ? Number(i.quantity) : null,
+    amount:        i.amount != null ? Number(i.amount) : null,
+    message:       i.message,
+  })),
+});
+
+export const fetchPosVarianceReportService = async (startDate, endDate) => {
+  const data = await graphqlRequest(
+    `
+    query($startDate: Date!, $endDate: Date!) {
+      posVarianceReport(startDate: $startDate, endDate: $endDate) {
+        posImpliedQty
+        inventoryDeductedQty
+        varianceQty
+        posImpliedCost
+        inventoryCost
+        varianceCost
+        uncostedProductCount
+        zeroCogsReceiptCount
+        unreconciledMovementCount
+        sharedReasonCount
+        productRows {
+          productId
+          productName
+          unit
+          posImpliedQty
+          inventoryDeductedQty
+          varianceQty
+          costPerUnit
+          posImpliedCost
+          inventoryCost
+          varianceCost
+          notDeductedMovements
+          status
+        }
+        reasonRows {
+          reasonId
+          reasonCode
+          reasonName
+          posMenuItems
+          manualOutQty
+          manualOutCost
+          status
+        }
+        issues {
+          kind
+          productId
+          productName
+          menuItemId
+          menuItemName
+          reasonCode
+          receiptNumber
+          quantity
+          amount
+          message
+        }
+      }
+    }
+  `,
+    { startDate, endDate }
+  );
+  return normalizePosVarianceReport(data.posVarianceReport ?? {});
+};
+
+
+// ======================================================
 // PROFIT & LOSS REPORT
 // ======================================================
 
@@ -378,37 +498,29 @@ export const fetchProfitLossReportService = async (startDate, endDate) => {
     `
     query($startDate: Date!, $endDate: Date!) {
       profitLossReport(startDate: $startDate, endDate: $endDate) {
+        salesRevenue
         netRevenue
-        grossRevenue
-        refundTotal
-        cogs
         salesCogs
-        refundCogs
+        netCogs
         grossProfit
         grossMarginPercent
-        inventoryLoss
-        grossProfitAfterLosses
+        inventoryLossTotal
+        grossProfitAfterInventoryLosses
         operatingExpenses
         inventoryPurchases
         payrollTotal
         netProfit
-        receiptsWithZeroCogs
-        uncostedRevenue
-        uncostedLossQuantity
-        inventoryLossBreakdown {
-          reasonCode
-          reasonName
-          quantity
-          cost
-          uncostedQuantity
-        }
-        dailyBreakdown {
-          date
-          netRevenue
-          cogs
-          operatingExpenses
-          inventoryLoss
-          netProfit
+        warnings {
+          receiptsWithZeroCogs
+          uncostedRevenue
+          uncostedLossQuantity
+          inventoryLossBreakdown {
+            reasonCode
+            reasonName
+            quantity
+            cost
+            uncostedQuantity
+          }
         }
       }
     }

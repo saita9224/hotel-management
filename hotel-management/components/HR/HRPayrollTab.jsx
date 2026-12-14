@@ -17,6 +17,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../hooks/useTheme";
 import { useHR } from "../../context/HRContext";
 import { useAuth } from "../../context/AuthContext";
+import MoneyInput from "../common/MoneyInput";
+import NumberInput from "../common/NumberInput";
 
 const STATUS_COLORS = {
   DRAFT:    "#8E8E93",
@@ -359,13 +361,11 @@ export default function HRPayrollTab() {
               <Text style={[styles.label, { color: colors.tabBarInactive }]}>
                 Deductions (KES) <Text style={{ fontSize: 11 }}>(optional)</Text>
               </Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+              <MoneyInput
+                icon="cash-outline"
+                placeholder="0.00"
                 value={generateForm.deductions}
                 onChangeText={(v) => setGenerateForm((p) => ({ ...p, deductions: v }))}
-                placeholder="0.00"
-                placeholderTextColor={colors.tabBarInactive}
-                keyboardType="numeric"
               />
 
               <TouchableOpacity
@@ -412,13 +412,11 @@ export default function HRPayrollTab() {
             )}
 
             <Text style={[styles.label, { color: colors.tabBarInactive }]}>Amount (KES)</Text>
-            <TextInput
-              style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+            <MoneyInput
+              icon="cash-outline"
+              placeholder="0.00"
               value={paymentForm.amount}
               onChangeText={(v) => setPaymentForm((p) => ({ ...p, amount: v }))}
-              placeholder="0.00"
-              placeholderTextColor={colors.tabBarInactive}
-              keyboardType="numeric"
             />
 
             <Text style={[styles.label, { color: colors.tabBarInactive }]}>Payment Method</Text>

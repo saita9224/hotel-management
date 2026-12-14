@@ -25,6 +25,7 @@ import { MenuProvider } from "../../context/MenuContext";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../hooks/useTheme";
 import { hasPermission, PERMISSIONS, generateReasonPermission } from "../../utils/permissions";
+import NumberInput from "../../components/common/NumberInput";
 
 // ── Reason product BOM editor ─────────────────────────────
 
@@ -676,13 +677,12 @@ function ManageReasonsScreenContent() {
 
               {/* Sort Order */}
               <Text style={[styles.fieldLabel, { color: colors.tabBarInactive }]}>Sort Order</Text>
-              <TextInput
-                style={[styles.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.background }]}
+              <NumberInput
+                icon="swap-vertical-outline"
+                decimal={false}
+                placeholder="0"
                 value={String(form.sortOrder)}
                 onChangeText={(v) => setForm({ ...form, sortOrder: parseInt(v) || 0 })}
-                placeholder="0"
-                placeholderTextColor={colors.tabBarInactive}
-                keyboardType="numeric"
               />
 
               {/* Active */}

@@ -32,6 +32,10 @@ const LOGO_UPLOAD_URL = `${API_BASE_URL}/api/tenants/upload-logo/`;
  */
 export function normalizeLogoUrl(url) {
   if (typeof url !== "string" || !url) return url || null;
+  // Backend may return a relative path (e.g. "/media/logos/x.jpg") from
+  // Django's ImageField.url. Resolve it against the API host so the
+  // Image component can actually load it after a refresh.
+  if (url.startsWith("/")) return `${API_BASE_URL}${url}`;
   if (url.startsWith("http://")) return url.replace(/^http:/, "https:");
   return url;
 }

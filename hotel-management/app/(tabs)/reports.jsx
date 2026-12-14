@@ -13,17 +13,21 @@ import SalesReportTab      from "../../components/Reports/SalesReportTab";
 import ProductsReportTab   from "../../components/Reports/ProductsReportTab";
 import ExpensesReportTab   from "../../components/Reports/ExpensesReportTab";
 import InventoryReportTab  from "../../components/Reports/InventoryReportTab";
+import VarianceReportTab   from "../../components/Reports/VarianceReportTab";
 import PayrollReportTab    from "../../components/Reports/PayrollReportTab";
 import AttendanceReportTab from "../../components/Reports/AttendanceReportTab";
 import FinanceReportTab    from "../../components/Reports/FinanceReportTab";
+import SessionsReportTab   from "../../components/Reports/SessionsReportTab";
 
 
 const TABS = [
   { key: "sales",      label: "Sales",      icon: "trending-up-outline" },
   { key: "finance",    label: "Finance",    icon: "wallet-outline"      },
+  { key: "sessions",   label: "Sessions",   icon: "people-outline"      },
   { key: "products",   label: "Products",   icon: "cube-outline"        },
   { key: "expenses",   label: "Expenses",   icon: "receipt-outline"     },
   { key: "inventory",  label: "Inventory",  icon: "layers-outline"      },
+  { key: "variance",   label: "Variance",   icon: "scale-outline"       },
   { key: "payroll",    label: "Payroll",    icon: "cash-outline"        },
   { key: "attendance", label: "Attendance", icon: "calendar-outline"    },
 ];
@@ -125,9 +129,11 @@ export default function ReportsScreen() {
     switch (activeTab) {
       case "sales":      return <SalesReportTab      startDate={startDate} endDate={endDate} />;
       case "finance":    return <FinanceReportTab    startDate={startDate} endDate={endDate} />;
+      case "sessions":   return <SessionsReportTab   startDate={startDate} endDate={endDate} />;
       case "products":   return <ProductsReportTab   startDate={startDate} endDate={endDate} />;
       case "expenses":   return <ExpensesReportTab   startDate={startDate} endDate={endDate} />;
       case "inventory":  return <InventoryReportTab  startDate={startDate} endDate={endDate} />;
+      case "variance":   return <VarianceReportTab   startDate={startDate} endDate={endDate} />;
       case "payroll":    return <PayrollReportTab    year={year} month={month} />;
       case "attendance": return <AttendanceReportTab year={year} month={month} />;
       default:           return null;

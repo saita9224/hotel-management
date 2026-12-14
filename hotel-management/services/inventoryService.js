@@ -336,6 +336,9 @@ export const addStockService = async (input) => {
         notes:             input.notes || null,
         packaging:         input.packaging || null,
         occurredAt:        input.occurred_at || null,
+        balanceReturnForReasonId:
+          input.balance_return_for_reason_id ?? input.balanceReturnForReasonId ?? null,
+        clientId:          input.client_id ?? input.clientId ?? null,
       },
     }
   );
@@ -540,16 +543,16 @@ const REASON_FIELDS = `
   createdAt updatedAt
 `;
 
-export const fetchStockMovementReasons = async (direction = null) => {
+export const fetchStockMovementReasons = async (direction = null, activeOnly = null) => {
   const data = await graphqlRequest(
     `
-    query($direction: String) {
-      stockMovementReasons(direction: $direction) {
+    query($direction: String, $activeOnly: Boolean) {
+      stockMovementReasons(direction: $direction, activeOnly: $activeOnly) {
         ${REASON_FIELDS}
       }
     }
   `,
-    { direction }
+    { direction, activeOnly }
   );
   return (data?.stockMovementReasons || []).map(normalizeReason);
 };
