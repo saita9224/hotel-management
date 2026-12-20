@@ -15,7 +15,7 @@ const OfflineContext = createContext({
 });
 
 export function OfflineProvider({ children }) {
-  const isOnline = useNetworkStatus();
+  const { isOnline } = useNetworkStatus();
   const [pendingCount, setPendingCount] = useState(0);
   const [failedCount, setFailedCount] = useState(0);
   const [isSyncing, setIsSyncing] = useState(false);

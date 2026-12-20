@@ -15,6 +15,7 @@ import { enqueueMutation } from "../database/syncQueue";
 import { ProductRepository } from "../database/repositories/productRepository";
 import { CategoryRepository } from "../database/repositories/categoryRepository";
 import { StockMovementReasonRepository } from "../database/repositories/stockMovementReasonRepository";
+import { StockReconciliationRepository } from "../database/repositories/stockReconciliationRepository";
 import * as Crypto from "expo-crypto";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -516,10 +517,51 @@ export const InventoryProvider = ({ children }) => {
 
   const loadPendingReconciliations = async () => {
     try {
-      const data = await fetchPendingReconciliations();
-      setPendingReconciliations(data);
+      // Load from server if online
+      let serverData = [];
+      if (isOnline) {
+        try {
+          serverData = await fetchPendingReconciliations();
+        } catch (e) {
+          console.warn("Failed to fetch pending reconciliations from server:", e);
+        }
+      }
+
+      // Load from local DB for offline support
+      const localData = await StockReconciliationRepository.findAll();
+      
+      // Merge: server data takes precedence, but keep local pending items
+      const merged = [...serverData];
+      const serverIds = new Set(serverData.map((r) => String(r.id)));
+      const serverClientIds = new Set(serverData.map((r) => String(r.client_id)).filter(Boolean));
+
+      for (const local of localData) {
+        // Skip if already in server data by id or client_id
+        if (serverIds.has(String(local.id)) || (local.client_id && serverClientIds.has(String(local.client_id)))) {
+          continue;
+        }
+        // Only include local items that are pending or not synced
+        if (local.status === "PENDING" || !local.synced) {
+          merged.push({
+            id: local.id,
+            product: products.find((p) => String(p.id) === String(local.product_id)),
+            system_quantity: local.system_quantity,
+            counted_quantity: local.counted_quantity,
+            difference: local.difference,
+            status: local.status,
+            counted_at: local.counted_at,
+            counted_by: local.counted_by_id || "You",
+            notes: local.notes,
+            client_id: local.client_id,
+            occurred_at: local.occurred_at,
+            is_backdated: local.is_backdated,
+          });
+        }
+      }
+
+      setPendingReconciliations(merged);
     } catch (error) {
-      // Error handling
+      console.warn("Failed to load pending reconciliations:", error);
     }
   };
 
@@ -662,7 +704,7 @@ export const InventoryProvider = ({ children }) => {
   // ADD STOCK
   // =====================================================
 
-  const addStock = async (productId, quantity, reason, funded_by_business, notes, packaging = null, occurredAt = null, forceOffline = false) => {
+  const addStock = async (productId, quantity, reason, funded_by_business, notes, packaging = null, occurredAt = null, forceOffline = false, balanceReturnForReasonId = null) => {
     const product = products.find((p) => String(p.id) === String(productId));
     const factor = packagingFactor(product, packaging);
     const baseQty = Number(quantity) * factor;
@@ -675,6 +717,7 @@ export const InventoryProvider = ({ children }) => {
         notes,
         packaging: packaging || null,
         occurred_at: occurredAt || null,
+        balance_return_for_reason_id: balanceReturnForReasonId || null,
       });
       await refreshQueueCount();
       
@@ -699,10 +742,11 @@ export const InventoryProvider = ({ children }) => {
         notes,
         packaging:          packaging || null,
         occurred_at:        occurredAt || null,
+        balance_return_for_reason_id: balanceReturnForReasonId || null,
       });
       await loadProducts();
     } catch (error) {
-      if (isNetworkError(error)) return addStock(productId, quantity, reason, funded_by_business, notes, packaging, occurredAt, true);
+      if (isNetworkError(error)) return addStock(productId, quantity, reason, funded_by_business, notes, packaging, occurredAt, true, balanceReturnForReasonId);
       throw error;
     }
   };
@@ -712,7 +756,7 @@ export const InventoryProvider = ({ children }) => {
   // Records unused issued stock back as IN, linked to the
   // consumption reason via balanceReturnForReasonId so
   // non-POS inference and the variance report net correctly.
-  // Online-only — pushSync has no handler for this yet.
+  // Supports offline mode via ADD_STOCK sync mutations.
   // =====================================================
 
   const recordKitchenReturns = async ({
@@ -721,9 +765,6 @@ export const InventoryProvider = ({ children }) => {
     notes = null,
     occurred_at = null,
   }) => {
-    if (!isOnline) {
-      throw new Error("Balance return requires an internet connection.");
-    }
     if (!items?.length) {
       throw new Error("No return quantities entered.");
     }
@@ -738,16 +779,19 @@ export const InventoryProvider = ({ children }) => {
     for (const item of items) {
       const qty = Number(item.quantity);
       if (!qty || qty <= 0) continue;
-      results.push(await addStockService({
-        product_id:            item.product_id,
-        quantity:              qty,
-        reason:                returnReason?.code || "KITCHEN_RETURN",
-        funded_by_business:    false,
-        notes:                 notes || "Balance return",
-        occurred_at:           occurred_at || null,
-        balance_return_for_reason_id: consumption_reason_id,
-        client_id:             Crypto.randomUUID(),
-      }));
+      // Use addStock which now supports offline mode with balance_return_for_reason_id
+      await addStock(
+        item.product_id,
+        qty,
+        returnReason?.code || "KITCHEN_RETURN",
+        false, // funded_by_business
+        notes || "Balance return",
+        null, // packaging
+        occurred_at,
+        false, // forceOffline
+        consumption_reason_id // balanceReturnForReasonId
+      );
+      results.push({ product_id: item.product_id, quantity: qty });
     }
 
     await loadProducts();
@@ -852,12 +896,51 @@ export const InventoryProvider = ({ children }) => {
   // SUBMIT RECONCILIATION
   // =====================================================
 
-  const submitReconciliation = async (counts) => {
+  const submitReconciliation = async (counts, occurredAt = null) => {
+    // Generate client_id for each count line for idempotency
+    const countsWithClientId = counts.map((c) => ({
+      ...c,
+      client_id: c.client_id || Crypto.randomUUID(),
+    }));
+
+    if (!isOnline) {
+      // Offline: enqueue SUBMIT_STOCK_COUNT mutation
+      const batchClientId = Crypto.randomUUID();
+      await enqueueMutation("SUBMIT_STOCK_COUNT", {
+        occurred_at: occurredAt || null,
+        counts: countsWithClientId.map((c) => ({
+          product_id: c.product_id,
+          counted_quantity: c.counted_quantity,
+          client_id: c.client_id,
+        })),
+      }, { clientId: batchClientId });
+      await refreshQueueCount();
+      // Return mock results for UI
+      return countsWithClientId.map((c) => ({
+        id: c.client_id,
+        product: products.find((p) => String(p.id) === String(c.product_id)),
+        system_quantity: products.find((p) => String(p.id) === String(c.product_id))?.current_stock || 0,
+        counted_quantity: c.counted_quantity,
+        difference: c.counted_quantity - (products.find((p) => String(p.id) === String(c.product_id))?.current_stock || 0),
+        status: "PENDING",
+        counted_at: new Date().toISOString(),
+        counted_by: "You",
+        notes: null,
+        client_id: c.client_id,
+        occurred_at: occurredAt,
+        is_backdated: occurredAt ? new Date(occurredAt) < new Date() : false,
+      }));
+    }
+
     try {
-      const results = await submitReconciliationService(counts);
+      const results = await submitReconciliationService(countsWithClientId, occurredAt);
       await loadPendingReconciliations();
       return results;
     } catch (error) {
+      if (isNetworkError(error)) {
+        // Fallback to offline on network error
+        return submitReconciliation(counts, occurredAt);
+      }
       throw error;
     }
   };

@@ -15,9 +15,16 @@ try {
 
 export function useNetworkStatus() {
   const [isOnline, setIsOnline] = useState(true);
+  const [networkReady, setNetworkReady] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
+
+    const updateOnline = (value) => {
+      if (!isMounted) return;
+      setIsOnline(Boolean(value));
+      setNetworkReady(true);
+    };
 
     // A. Native NetInfo Module (when linked in dev build / web)
     if (NetInfoModule && NetInfoModule.addEventListener) {
@@ -25,14 +32,14 @@ export function useNetworkStatus() {
         NetInfoModule.fetch()
           .then((state) => {
             if (isMounted && state) {
-              setIsOnline(Boolean(state.isConnected && (state.isInternetReachable ?? true)));
+              updateOnline(state.isConnected && (state.isInternetReachable ?? true));
             }
           })
           .catch(() => {});
 
         const unsubscribe = NetInfoModule.addEventListener((state) => {
           if (isMounted && state) {
-            setIsOnline(Boolean(state.isConnected && (state.isInternetReachable ?? true)));
+            updateOnline(state.isConnected && (state.isInternetReachable ?? true));
           }
         });
 
@@ -67,7 +74,7 @@ export function useNetworkStatus() {
     const checkStatus = async () => {
       if (Platform.OS === "web" && typeof window !== "undefined") {
         if (!navigator.onLine) {
-          if (isMounted) setIsOnline(false);
+          updateOnline(false);
           return;
         }
       }
@@ -76,13 +83,13 @@ export function useNetworkStatus() {
         // generic internet.
         const ownOk = await ping(`${API_BASE_URL}/health/live`).catch(() => false);
         if (ownOk) {
-          if (isMounted) setIsOnline(true);
+          updateOnline(true);
           return;
         }
         const googleOk = await ping("https://clients3.google.com/generate_204", false);
-        if (isMounted) setIsOnline(googleOk);
+        updateOnline(googleOk);
       } catch (e) {
-        if (isMounted) setIsOnline(false);
+        updateOnline(false);
       }
     };
 
@@ -92,8 +99,8 @@ export function useNetworkStatus() {
     let handleOnline = null;
     let handleOffline = null;
     if (Platform.OS === "web" && typeof window !== "undefined") {
-      handleOnline = () => { if (isMounted) setIsOnline(true); checkStatus(); };
-      handleOffline = () => { if (isMounted) setIsOnline(false); };
+      handleOnline = () => { if (isMounted) { updateOnline(true); checkStatus(); } };
+      handleOffline = () => { if (isMounted) updateOnline(false); };
       window.addEventListener("online", handleOnline);
       window.addEventListener("offline", handleOffline);
     }
@@ -108,5 +115,5 @@ export function useNetworkStatus() {
     };
   }, []);
 
-  return isOnline;
+  return { isOnline, networkReady };
 }

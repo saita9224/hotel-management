@@ -60,6 +60,7 @@ const GENERATION_MAP = {
   UPDATE_PRODUCT_COST: 2,
   ADD_STOCK: 2,
   REMOVE_STOCK: 2,
+  SUBMIT_STOCK_COUNT: 2,
   UPDATE_MENU_ITEM: 2,
   DELETE_MENU_ITEM: 2,
   ADD_ORDER_ITEM: 3,
@@ -555,6 +556,30 @@ const APPLIERS = [
       }
       r.createdAt = toMs(e.created_at) ?? Date.now();
       r.updatedAt = Date.now();
+      r.synced = true;
+    },
+  },
+  {
+    key: "stock_reconciliations",
+    table: "stock_reconciliations",
+    deleted: false,
+    label: "stock reconciliation",
+    assign: (r, sr) => {
+      r.productId = sr.product_id ? String(sr.product_id) : null;
+      r.systemQuantity = Number(sr.system_quantity ?? 0);
+      r.countedQuantity = Number(sr.counted_quantity ?? 0);
+      r.difference = Number(sr.difference ?? 0);
+      r.status = sr.status ?? "PENDING";
+      r.countedAt = toMs(sr.counted_at) ?? Date.now();
+      r.countedById = sr.counted_by_id ? String(sr.counted_by_id) : null;
+      r.approvedById = sr.approved_by_id ? String(sr.approved_by_id) : null;
+      r.approvedAt = toMs(sr.approved_at);
+      r.notes = sr.notes ?? null;
+      r.clientId = sr.client_id ? String(sr.client_id) : null;
+      r.occurredAt = toMs(sr.occurred_at);
+      r.isBackdated = Boolean(sr.is_backdated);
+      r.createdAt = toMs(sr.created_at) ?? Date.now();
+      r.updatedAt = toMs(sr.updated_at) ?? Date.now();
       r.synced = true;
     },
   },
@@ -1226,6 +1251,7 @@ export async function applyServerChanges(changes) {
   await applyExpensePayments(changes);
   await applyByKey("stock_movements");
   await applyStockMovementReasons(changes);
+  await applyByKey("stock_reconciliations");
   await applyByKey("attendance_records");
   await applyByKey("leave_requests");
   await applyByKey("salary_records");

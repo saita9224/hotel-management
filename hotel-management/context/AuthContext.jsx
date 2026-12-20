@@ -1,10 +1,7 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Q } from "@nozbe/watermelondb";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import {
-  publicRequest,
-  refreshTokens,
-} from "../lib/graphql";
+import { publicRequest } from "../lib/graphql";
 import {
   AUTH_STORAGE_KEYS,
   clearStoredSession,
@@ -21,6 +18,7 @@ import database from "../database";
 import { SyncQueue } from "../database/syncQueue";
 import { fetchBusinessDetails, normalizeLogoUrl } from "../services/businessService";
 import { getBusinessInfo, saveBusinessInfo } from "../services/businessInfoStore";
+import { useNetworkStatus } from "../hooks/useNetworkStatus";
 
 const AuthContext = createContext();
 
@@ -160,6 +158,9 @@ export function AuthProvider({ children }) {
   const [pinIsSet,    setPinIsSet]    = useState(null);
   const [pinVerified, setPinVerified] = useState(false);
 
+  const { isOnline, networkReady } = useNetworkStatus();
+  const sessionRestoreRef = useRef(false);
+
   const clearSessionState = () => {
     setToken(null);
     setSchemaName(null);
@@ -169,6 +170,7 @@ export function AuthProvider({ children }) {
     setPermissions([]);
     setIsEmailVerified(true);
     setBusiness(null);
+    setPinVerified(false);
   };
 
   const loadCachedBusiness = async (sName) => {
@@ -243,45 +245,39 @@ export function AuthProvider({ children }) {
   };
 
   useEffect(() => {
+    if (!networkReady || sessionRestoreRef.current) return;
+    sessionRestoreRef.current = true;
+
     const restoreSession = async () => {
       try {
+        if (isOnline) {
+          // Online cold start: enforce a fresh login before anything else.
+          // Clear any stored session so RouteGuard sends the user to
+          // /(auth)/login. Offline cold starts still restore the session
+          // so the PIN gate can unlock local data.
+          await clearStoredSession();
+          clearSessionState();
+          return;
+        }
+
         const pairs  = await AsyncStorage.multiGet(AUTH_STORAGE_KEYS);
         const stored = Object.fromEntries(pairs.map(([k, v]) => [k, v]));
 
-        const accessToken  = await getAccessToken();
-        const refreshToken = await getRefreshToken();
+        const accessToken = await getAccessToken();
 
-        if (stored.schemaName && (accessToken || refreshToken)) {
-          // Exchange the refresh token for a fresh access token on
-          // every cold start — the stored access token may be expired.
-          // If refresh fails (offline, revoked), fall back to the
-          // stored access token; requests will retry-refresh later.
-          let sessionToken = accessToken;
-          if (refreshToken) {
-            try {
-              sessionToken = await refreshTokens();
-            } catch {
-              // keep accessToken if we have one
-            }
-          }
-
-          if (!sessionToken) {
-            await clearStoredSession();
-            clearSessionState();
-          } else {
-            setToken(sessionToken);
-            setSchemaName(stored.schemaName);
-            setRoles(stored.roles           ? JSON.parse(stored.roles)       : []);
-            setPermissions(stored.permissions ? JSON.parse(stored.permissions) : []);
-            setIsEmailVerified(
-              stored.isEmailVerified !== null && stored.isEmailVerified !== undefined
-                ? JSON.parse(stored.isEmailVerified)
-                : true
-            );
-            await loadCachedBusiness(stored.schemaName);
-            await refreshPinStatus();
-            refreshBusiness(stored.schemaName);
-          }
+        if (stored.schemaName && accessToken) {
+          setToken(accessToken);
+          setSchemaName(stored.schemaName);
+          setRoles(stored.roles           ? JSON.parse(stored.roles)       : []);
+          setPermissions(stored.permissions ? JSON.parse(stored.permissions) : []);
+          setIsEmailVerified(
+            stored.isEmailVerified !== null && stored.isEmailVerified !== undefined
+              ? JSON.parse(stored.isEmailVerified)
+              : true
+          );
+          await loadCachedBusiness(stored.schemaName);
+          await refreshPinStatus();
+          refreshBusiness(stored.schemaName);
         } else {
           await clearStoredSession();
           clearSessionState();
@@ -294,7 +290,7 @@ export function AuthProvider({ children }) {
       }
     };
     restoreSession();
-  }, []);
+  }, [networkReady, isOnline]);
 
   useEffect(() => {
     return subscribeToAuthFailure(() => {

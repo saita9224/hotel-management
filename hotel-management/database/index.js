@@ -31,6 +31,7 @@ import { ExpensePaymentModel } from './models/ExpensePayment';
 import { StockMovementModel } from './models/StockMovement';
 import { SalaryPaymentModel } from './models/SalaryPayment';
 import { EmployeeContractModel } from './models/EmployeeContract';
+import { StockReconciliationModel } from './models/StockReconciliation';
 
 const migrations = schemaMigrations({
   migrations: [
@@ -408,6 +409,32 @@ const migrations = schemaMigrations({
         }),
       ],
     },
+    {
+      toVersion: 13,
+      steps: [
+        createTable({
+          name: 'stock_reconciliations',
+          columns: [
+            { name: 'product_id',       type: 'string', isIndexed: true },
+            { name: 'system_quantity',  type: 'number' },
+            { name: 'counted_quantity', type: 'number' },
+            { name: 'difference',       type: 'number' },
+            { name: 'status',           type: 'string' },
+            { name: 'counted_at',       type: 'number' },
+            { name: 'counted_by_id',    type: 'string', isOptional: true },
+            { name: 'approved_by_id',   type: 'string', isOptional: true },
+            { name: 'approved_at',      type: 'number', isOptional: true },
+            { name: 'notes',            type: 'string', isOptional: true },
+            { name: 'client_id',        type: 'string', isOptional: true, isIndexed: true },
+            { name: 'occurred_at',      type: 'number', isOptional: true },
+            { name: 'is_backdated',     type: 'boolean', isOptional: true },
+            { name: 'created_at',       type: 'number' },
+            { name: 'updated_at',       type: 'number' },
+            { name: 'synced',           type: 'boolean' },
+          ],
+        }),
+      ],
+    },
   ],
 });
 
@@ -455,6 +482,7 @@ export const database = new Database({
     StockMovementModel,
     SalaryPaymentModel,
     EmployeeContractModel,
+    StockReconciliationModel,
   ],
 });
 

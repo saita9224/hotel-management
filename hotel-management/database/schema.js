@@ -2,7 +2,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 12, // v12: menu_items client_id/stock_reason_id, menu_item_ingredients client_id; v11: backdating — expenses.expense_date/is_backdated, stock_movements.occurred_at/is_backdated, cash_movements/expense_payments.is_backdated; v10: stock_movement_reasons reason_products/client_id (offline reason CRUD); v9: receipts refunded_at/cogs
+  version: 13, // v13: stock_reconciliations table for offline stock count sync; v12: menu_items client_id/stock_reason_id, menu_item_ingredients client_id; v11: backdating — expenses.expense_date/is_backdated, stock_movements.occurred_at/is_backdated, cash_movements/expense_payments.is_backdated; v10: stock_movement_reasons reason_products/client_id (offline reason CRUD); v9: receipts refunded_at/cogs
 
   tables: [
     tableSchema({
@@ -409,6 +409,27 @@ export default appSchema({
         { name: 'created_at',            type: 'number' },
         { name: 'updated_at',            type: 'number' },
         { name: 'synced',                type: 'boolean' },
+      ],
+    }),
+    tableSchema({
+      name: 'stock_reconciliations',
+      columns: [
+        { name: 'product_id',       type: 'string', isIndexed: true },
+        { name: 'system_quantity',  type: 'number' },
+        { name: 'counted_quantity', type: 'number' },
+        { name: 'difference',       type: 'number' },
+        { name: 'status',           type: 'string' }, // PENDING, APPROVED, REJECTED
+        { name: 'counted_at',       type: 'number' },
+        { name: 'counted_by_id',    type: 'string', isOptional: true },
+        { name: 'approved_by_id',   type: 'string', isOptional: true },
+        { name: 'approved_at',      type: 'number', isOptional: true },
+        { name: 'notes',            type: 'string', isOptional: true },
+        { name: 'client_id',        type: 'string', isOptional: true, isIndexed: true },
+        { name: 'occurred_at',      type: 'number', isOptional: true },
+        { name: 'is_backdated',     type: 'boolean', isOptional: true },
+        { name: 'created_at',       type: 'number' },
+        { name: 'updated_at',       type: 'number' },
+        { name: 'synced',           type: 'boolean' },
       ],
     }),
   ],

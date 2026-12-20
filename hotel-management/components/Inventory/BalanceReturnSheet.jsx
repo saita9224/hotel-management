@@ -3,7 +3,7 @@
 // see the stock issued under it per product, and enter how much came back.
 // Each return is recorded as IN with reason KITCHEN_RETURN and
 // balanceReturnForReasonId = the OUT reason, so non-POS inference and the
-// POS variance report net correctly. Online-only — pushSync has no handler.
+// POS variance report net correctly. Supports offline mode via ADD_STOCK sync.
 
 import React, { useMemo, useState } from "react";
 import {
@@ -118,9 +118,6 @@ export default function KitchenReturnSheet({ visible, onClose }) {
 
     if (!selectedReason) return Alert.alert("Validation", "Select a consumption reason.");
     if (!items.length) return Alert.alert("Validation", "Enter a return quantity for at least one product.");
-    if (!isOnline) {
-      return Alert.alert("Offline", "Balance return requires an internet connection.");
-    }
 
     try {
       setSubmitting(true);
@@ -172,7 +169,7 @@ export default function KitchenReturnSheet({ visible, onClose }) {
             <View style={[styles.offlineBanner, { backgroundColor: "#FF9F0A20", borderColor: "#FF9F0A40" }]}>
               <Ionicons name="cloud-offline-outline" size={16} color="#FF9F0A" />
               <Text style={{ color: "#FF9F0A", fontSize: 12, fontWeight: "600", marginLeft: 6, flex: 1 }}>
-                Requires internet connection
+                Offline — will sync when you reconnect
               </Text>
             </View>
           )}
@@ -283,9 +280,9 @@ export default function KitchenReturnSheet({ visible, onClose }) {
 
           {/* Submit */}
           <TouchableOpacity
-            style={[styles.button, { backgroundColor: submitting || !isOnline ? colors.border : colors.accent }]}
+            style={[styles.button, { backgroundColor: submitting ? colors.border : colors.accent }]}
             onPress={submit}
-            disabled={submitting || !isOnline}
+            disabled={submitting}
           >
             <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>
               {submitting ? "Processing..." : "Record Return"}

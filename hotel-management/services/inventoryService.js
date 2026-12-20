@@ -60,6 +60,9 @@ const normalizeReconciliation = (r) => ({
   counted_at:       r.countedAt,
   counted_by:       r.countedBy?.name || "Unknown",
   notes:            r.notes || null,
+  client_id:        r.clientId || null,
+  occurred_at:      r.occurredAt || null,
+  is_backdated:     Boolean(r.isBackdated),
 });
 
 // Category fields used in product queries
@@ -87,6 +90,9 @@ const RECONCILIATION_FIELDS = `
   countedAt
   countedBy { name }
   notes
+  clientId
+  occurredAt
+  isBackdated
 `;
 
 
@@ -423,7 +429,7 @@ export const deleteProductPackagingService = async (packagingId) => {
 // SUBMIT STOCK RECONCILIATION (BULK)
 // ======================================================
 
-export const submitReconciliationService = async (counts) => {
+export const submitReconciliationService = async (counts, occurredAt = null) => {
   const data = await graphqlRequest(
     `
     mutation($input: SubmitReconciliationInput!) {
@@ -437,7 +443,9 @@ export const submitReconciliationService = async (counts) => {
         counts: counts.map((c) => ({
           productId:       c.product_id,
           countedQuantity: Number(c.counted_quantity),
+          clientId:        c.client_id || null,
         })),
+        occurredAt: occurredAt || null,
       },
     }
   );
@@ -543,10 +551,10 @@ const REASON_FIELDS = `
   createdAt updatedAt
 `;
 
-export const fetchStockMovementReasons = async (direction = null, activeOnly = null) => {
+export const fetchStockMovementReasons = async (direction = null, activeOnly = true) => {
   const data = await graphqlRequest(
     `
-    query($direction: String, $activeOnly: Boolean) {
+    query($direction: String, $activeOnly: Boolean!) {
       stockMovementReasons(direction: $direction, activeOnly: $activeOnly) {
         ${REASON_FIELDS}
       }

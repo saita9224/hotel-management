@@ -19,12 +19,14 @@ import { Ionicons } from "@expo/vector-icons";
 import { useInventory } from "../../context/InventoryContext";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../hooks/useTheme";
-import { hasPermission, PERMISSIONS } from "../../utils/permissions";
+import { useOffline } from "../../context/OfflineContext";
+import { hasPermission, PERMISSIONS, canBackdate } from "../../utils/permissions";
 import SearchBar from "../common/SearchBar";
 import SearchSuggestions from "../common/SearchSuggestions";
 import EmptyState from "../common/EmptyState";
 import NumberInput from "../common/NumberInput";
 import BalanceReturnSheet from "./BalanceReturnSheet";
+import BackdatePicker from "../common/BackdatePicker";
 
 const formatQty = (v) => Number(v || 0).toLocaleString("en-KE", {
   minimumFractionDigits: 0,
@@ -59,14 +61,17 @@ const pill = StyleSheet.create({
 // ══════════════════════════════════════════════════════════
 
 function CountEntryPhase({ products, onSubmit, colors }) {
-  const { permissions = [] } = useAuth();
+  const { permissions = [], roles = [] } = useAuth();
+  const { isOnline } = useOffline();
   const canStockIn =
     permissions.includes("*") || hasPermission(permissions, PERMISSIONS.INVENTORY_STOCK_IN);
+  const canBackdateStock = canBackdate(permissions, roles, PERMISSIONS.INVENTORY_BACKDATE);
   const [counts,     setCounts]     = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [filter,     setFilter]     = useState("");
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
   const [showKitchenReturn, setShowKitchenReturn] = useState(false);
+  const [occurredAt, setOccurredAt] = useState(null);
   const listRef = useRef(null);
 
   const scrollToProduct = (productId) => {
@@ -141,11 +146,12 @@ function CountEntryPhase({ products, onSubmit, colors }) {
     }
 
     const uncounted = stockedProducts.length - entries.length;
+    const offlineNote = !isOnline ? "\n\n⚠️ You are offline. This will be queued and synced when you reconnect." : "";
     Alert.alert(
       "Submit Stock Count?",
-      uncounted > 0
+      (uncounted > 0
         ? `Submitting ${entries.length} counted item${entries.length > 1 ? "s" : ""}. ${uncounted} uncounted item${uncounted > 1 ? "s will" : " will"} be left unchanged.`
-        : `Submitting ${entries.length} item${entries.length > 1 ? "s" : ""}.`,
+        : `Submitting ${entries.length} item${entries.length > 1 ? "s" : ""}.`) + offlineNote,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -153,7 +159,7 @@ function CountEntryPhase({ products, onSubmit, colors }) {
           onPress: async () => {
             try {
               setSubmitting(true);
-              await onSubmit(entries);
+              await onSubmit(entries, occurredAt);
             } catch (err) {
               Alert.alert("Error", err?.message || "Submission failed.");
               setSubmitting(false);
@@ -257,6 +263,17 @@ function CountEntryPhase({ products, onSubmit, colors }) {
         visible={showKitchenReturn}
         onClose={() => setShowKitchenReturn(false)}
       />
+
+      {/* Backdate picker for stock count */}
+      {canBackdateStock && (
+        <View style={{ paddingHorizontal: 12, marginBottom: 8 }}>
+          <BackdatePicker
+            label="Count date"
+            value={occurredAt}
+            onChange={setOccurredAt}
+          />
+        </View>
+      )}
 
       {/* Search */}
       <SearchBar
@@ -599,8 +616,8 @@ export default function StockCountScreen() {
   const [phase,   setPhase]   = useState("count");
   const [results, setResults] = useState([]);
 
-  const handleSubmit = async (counts) => {
-    const data = await submitReconciliation(counts);
+  const handleSubmit = async (counts, occurredAt) => {
+    const data = await submitReconciliation(counts, occurredAt);
     setResults(data);
     setPhase("results");
   };
