@@ -34,51 +34,70 @@ const PUSH_SYNC_MUTATION = `
 
 const PUSH_BATCH_SIZE = 50;
 
-const priorityMap = {
-  UPDATE_BUSINESS_LOGO: 0,
+// Dependency generations. The backend runs each pushSync batch concurrently
+// with no ordering guarantee, so a mutation that references a row created by
+// another mutation MUST be sent in a later generation (a separate pushSync
+// call whose results are awaited), not merely sorted earlier in the same
+// batch. Within a generation there are no dependencies, so chunking by
+// PUSH_BATCH_SIZE is safe.
+const GENERATION_MAP = {
   OPEN_POS_SESSION: 0,
+  CREATE_CATEGORY: 0,
+  CREATE_EXPENSE: 0,
+  CREATE_EMPLOYEE: 0,
+  SELF_CHECK_IN: 0,
+  SELF_CHECK_OUT: 0,
+  REQUEST_LEAVE: 0,
+  CHECK_IN_ATTENDANCE: 0,
   CREATE_RECEIPT: 1,
+  CREATE_PRODUCT: 1,
+  CREATE_MENU_ITEM: 1,
+  PAY_BALANCE: 1,
+  ADD_STOCK_FROM_EXPENSE: 1,
+  RECORD_SALARY_PAYMENT: 1,
   CREATE_ORDER: 2,
+  CREATE_PRODUCT_WITH_STOCK: 2,
+  UPDATE_PRODUCT_COST: 2,
+  ADD_STOCK: 2,
+  REMOVE_STOCK: 2,
+  UPDATE_MENU_ITEM: 2,
+  DELETE_MENU_ITEM: 2,
   ADD_ORDER_ITEM: 3,
   ADD_MENU_ORDER_ITEM: 3,
-  RECORD_CASH_MOVEMENT: 3,
+  SET_MENU_ITEM_INGREDIENTS: 3,
   SUBMIT_ORDER: 4,
   SUBMIT_POS_ORDER: 4,
   RECALL_ORDER: 4,
   ACCEPT_PAYMENT: 5,
   CREATE_CREDIT: 5,
-  CREATE_EXPENSE: 1,
-  PAY_BALANCE: 2,
-  CREATE_PRODUCT: 1,
-  CREATE_PRODUCT_WITH_STOCK: 2,
-  UPDATE_PRODUCT_COST: 2,
-  CREATE_MENU_ITEM: 2,
-  UPDATE_MENU_ITEM: 3,
-  DELETE_MENU_ITEM: 3,
-  SET_MENU_ITEM_INGREDIENTS: 4,
-  CREATE_CATEGORY: 1,
-  ADD_STOCK_FROM_EXPENSE: 2,
-  ADD_STOCK: 2,
-  REMOVE_STOCK: 2,
-  REFUND_RECEIPT: 6,
-  CREATE_EMPLOYEE: 1,
-  CHECK_IN_ATTENDANCE: 2,
-  CREATE_LEAVE_REQUEST: 2,
-  SELF_CHECK_IN: 2,
-  SELF_CHECK_OUT: 2,
-  REQUEST_LEAVE: 2,
+  REFUND_RECEIPT: 5,
+  RECORD_CASH_MOVEMENT: 5,
   SETTLE_CREDIT: 6,
-  RECORD_SALARY_PAYMENT: 6,
-  CLOSE_POS_SESSION: 8,
+  CLOSE_POS_SESSION: 7,
 };
 
-function sortQueueByDependency(items) {
-  return [...items].sort((a, b) => {
-    const pA = priorityMap[a.mutationType] ?? 99;
-    const pB = priorityMap[b.mutationType] ?? 99;
-    if (pA !== pB) return pA - pB;
-    return (a.createdAt || 0) - (b.createdAt || 0);
-  });
+function groupByGeneration(items) {
+  const byGen = new Map();
+  for (const item of items) {
+    const gen = GENERATION_MAP[item.mutationType] ?? 99;
+    if (!byGen.has(gen)) byGen.set(gen, []);
+    byGen.get(gen).push(item);
+  }
+  return [...byGen.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, genItems]) =>
+      genItems.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+    );
+}
+
+// Backend "not found" validation errors usually mean a dependency mutation
+// hasn't been pushed yet (or failed). Treat them as retryable so the item
+// stays PENDING and self-heals on the next sync cycle instead of parking as
+// FAILED for manual review.
+const MISSING_DEPENDENCY_RE = /not found|does not exist|no active/i;
+
+function isMissingDependencyError(status, error) {
+  return status === "VALIDATION_ERROR" && MISSING_DEPENDENCY_RE.test(String(error || ""));
 }
 
 function chunk(array, size) {
@@ -140,10 +159,13 @@ export async function processOfflineQueue() {
     return { syncedCount, failedCount };
   }
 
-  // Sort queue by topological dependency order before batching
-  const sortedItems = sortQueueByDependency(standardItems);
+  // Push generation by generation, awaiting each before the next, so
+  // cross-mutation references (session -> orders -> payments -> close)
+  // always resolve on the backend.
+  const generations = groupByGeneration(standardItems);
 
-  for (const batch of chunk(sortedItems, PUSH_BATCH_SIZE)) {
+  for (const generation of generations) {
+    for (const batch of chunk(generation, PUSH_BATCH_SIZE)) {
     const clientIds = batch.map((item) => item.clientId);
 
     // 1. Mark items as SYNCING
@@ -171,6 +193,13 @@ export async function processOfflineQueue() {
               console.warn("Failed to upsert duplicate credit locally:", e)
             );
           }
+          await stampPushResult(res, batch).catch((e) =>
+            console.warn("Failed to stamp push result locally:", e)
+          );
+        } else if (isMissingDependencyError(res.status, res.error)) {
+          // Dependency not synced yet — keep PENDING, retry next cycle
+          batchFailed++;
+          await SyncQueue.markRetryable(res.clientId, res.error || "Dependency not synced yet");
         } else if (res.status === "VALIDATION_ERROR" || res.status === "PERMISSION_DENIED") {
           // Permanent failures — park for user review, no auto-retry
           batchFailed++;
@@ -195,9 +224,44 @@ export async function processOfflineQueue() {
       await SyncQueue.resetToPending(clientIds);
       throw error;
     }
+    }
   }
 
   return { syncedCount, failedCount };
+}
+
+// Stamp server-returned fields onto the local row right after a successful
+// push, so the UI shows real receipt numbers/totals before the next pull
+// delta swaps the client_id row for the server row. The local row keeps
+// synced=false — pull still owns the id swap.
+async function stampPushResult(res, batchItems) {
+  const pr = typeof res.payloadResponse === "string"
+    ? JSON.parse(res.payloadResponse)
+    : res.payloadResponse;
+  if (!pr || typeof pr !== "object") return;
+
+  if (res.mutationType !== "SUBMIT_POS_ORDER") return;
+
+  const queued = batchItems.find((i) => i.clientId === res.clientId);
+  const qp = queued
+    ? (typeof queued.payload === "string" ? JSON.parse(queued.payload) : queued.payload)
+    : {};
+  // New receipts: queue client_id IS the local receipt id. Existing receipts:
+  // the payload carries the local receipt UUID.
+  const localReceiptId = qp.receiptId ?? qp.receipt_id ?? res.clientId;
+
+  const updates = {};
+  const receiptNumber = pr.receipt_number ?? pr.receiptNumber;
+  if (receiptNumber != null) updates.receipt_number = receiptNumber;
+  if (pr.total != null) updates.total = Number(pr.total);
+  if (pr.cogs != null) updates.cogs = Number(pr.cogs);
+  if (pr.status) updates.status = pr.status;
+  const submittedAt = pr.submitted_at ?? pr.submittedAt;
+  if (submittedAt != null) updates.submitted_at = submittedAt;
+
+  if (Object.keys(updates).length > 0) {
+    await ReceiptRepository.update(String(localReceiptId), updates);
+  }
 }
 
 // Backend returns DUPLICATE_IGNORED + payloadResponse when a CREATE_CREDIT
@@ -674,6 +738,29 @@ async function applyMenuItems(changes) {
   await applyDeletedRows("menu_items", t.deleted || []);
 }
 
+// Offline-created rows reference the session by its client UUID. Once the
+// server session row arrives, repoint unsynced children at the server id so
+// session-scoped local queries (receipts, cash position) keep working after
+// the pending session row is removed.
+async function rewriteSessionReferences(clientId, serverId) {
+  const cid = String(clientId);
+  const sid = String(serverId);
+  const rewrite = async (table, column, prop) => {
+    const rows = await database
+      .get(table)
+      .query(Q.where(column, cid), Q.where('synced', false))
+      .fetch();
+    for (const row of rows) {
+      await database.write(async () => {
+        await row.update((r) => { r[prop] = sid; });
+      });
+    }
+  };
+  await rewrite('receipts', 'session_id', 'sessionId');
+  await rewrite('cash_movements', 'pos_session_id', 'posSessionId');
+  await rewrite('expense_payments', 'pos_session_id', 'posSessionId');
+}
+
 async function applyPosSessions(changes) {
   const t = changes.pos_sessions;
   if (!t) return;
@@ -693,6 +780,9 @@ async function applyPosSessions(changes) {
       });
       // Swap pending local session created offline under client_id
       if (s.client_id && String(s.client_id) !== String(s.id)) {
+        await rewriteSessionReferences(s.client_id, s.id).catch((e) =>
+          console.warn("Failed to rewrite session references:", e)
+        );
         const pendingLocal = await SessionRepository.findById(s.client_id);
         if (pendingLocal) {
           await database.write(async () => {

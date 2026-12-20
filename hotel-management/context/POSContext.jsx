@@ -311,6 +311,10 @@ export const POSProvider = ({ children }) => {
   }, []);
 
   const openSession = async (openingCash = 0) => {
+    const existing = await SessionRepository.getActive().catch(() => null);
+    if (existing?.is_active) {
+      throw new Error("A POS session is already open.");
+    }
     if (!isOnline) {
       const { clientId } = await enqueueMutation("OPEN_POS_SESSION", {
         opening_cash: Number(openingCash ?? 0),

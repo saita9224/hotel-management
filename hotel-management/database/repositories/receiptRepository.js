@@ -63,6 +63,7 @@ export const ReceiptRepository = {
     return await database.write(async () => {
       const record = await database.get('receipts').find(id);
       await record.update(record => {
+        if (updates.receipt_number !== undefined) record.receiptNumber = updates.receipt_number;
         if (updates.status !== undefined) record.status = updates.status;
         if (updates.subtotal !== undefined) record.subtotal = updates.subtotal;
         if (updates.discount !== undefined) record.discount = updates.discount;
